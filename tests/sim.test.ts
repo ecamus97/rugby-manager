@@ -1,0 +1,85 @@
+import { describe, it, expect } from 'vitest';
+import { createWorld, World } from '../src/sim/world';
+import { newCareer, careerWeek, careerSeasonEnd, newSeasonCareer, tryBuy, career, marketSearch, askingFee, wageDemand } from '../src/sim/career';
+import { Match } from '../src/sim/engine';
+import { TEAM } from '../src/data/teams';
+import { COMP } from '../src/data/competitions';
+
+function playSeason(w: World, career = false) {
+  for (let i = 0; i < 60; i++) {
+    w.prepareWeek(); w.simulateWeek();
+    if (career) careerWeek(w);
+    if (w.endWeek() === 'season-end') return;
+  }
+  throw new Error('la temporada no terminó');
+}
+
+describe('mundo', () => {
+  const w = createWorld(7);
+  it('tiene planteles completos y selecciones', () => {
+    for (const id of ['tou', 'lnst', 'sel', 'cru', 'wkn']) expect(w.squad(id).length).toBeGreaterThanOrEqual(36);
+    for (const n of ['NZL', 'CHI', 'GEO', 'HKG']) expect(w.selectNation(n).length).toBeGreaterThanOrEqual(30);
+    expect(w.s.players.some(p => p.fn === 'Antoine' && p.ln === 'Dupont' && p.club === 'tou')).toBe(true);
+  });
+  it('alineación automática de 23 sin repetidos', () => {
+    const lu = w.lineupFor('tou'); expect(lu.length).toBe(23); expect(new Set(lu.map(p => p.id)).size).toBe(23);
+    expect(lu[8].pos).toBe('SH');
+  });
+  it('una temporada completa corona campeones en todas las competencias', () => {
+    playSeason(w);
+    for (const c of w.s.comps) { expect(c.champion, COMP[c.id].name).toBeTruthy(); expect(c.fixtures.every(f => f.played)).toBe(true); }
+    w.endSeason();
+    expect(w.s.year).toBe(2027);
+    expect(w.s.comps.some(c => c.id === 'rwc')).toBe(true);
+    for (const id of ['tou', 'bat', 'sel']) expect(w.squad(id).length).toBeGreaterThanOrEqual(30);
+  });
+  it('se guarda y se carga', () => {
+    const w2 = World.load(w.serialize()); expect(w2.s.players.length).toBe(w.s.players.length);
+    w2.prepareWeek(); w2.simulateWeek(); expect(w2.endWeek()).toBe('ok');
+  });
+});
+
+describe('torneos personalizados', () => {
+  it('copa con byes y liga con semifinales', () => {
+    const w = createWorld(3);
+    const cup = w.createCustom({ id: 'custom1', name: 'Copa', teams: ['tou', 'lnst', 'bat', 'cru', 'sel', 'pen'], kind: 'cup', national: false });
+    let g = 0; while (w.playCustomRound(cup) && g++ < 20) { /* */ }
+    expect(cup.champion).toBeTruthy();
+    const lg = w.createCustom({ id: 'custom2', name: 'Liga', teams: ['NZL', 'RSA', 'CHI', 'URU', 'ARG'], kind: 'league1sf', national: true });
+    g = 0; while (w.playCustomRound(lg) && g++ < 20) { /* */ }
+    expect(lg.champion).toBeTruthy();
+    expect(lg.fixtures.some(f => f.stage === 'Final')).toBe(true);
+  });
+});
+
+describe('motor', () => {
+  it('marcadores razonables y alargue en eliminatorias', () => {
+    const w = createWorld(11);
+    let pts = 0, n = 0, draws = 0;
+    for (let i = 0; i < 40; i++) {
+      const m = new Match(w.sideInput('lar'), w.sideInput('rct'), { seed: i + 1, knockout: true }).simulate();
+      pts += m.score[0] + m.score[1]; n++; if (m.score[0] === m.score[1]) draws++;
+    }
+    expect(pts / n).toBeGreaterThan(30); expect(pts / n).toBeLessThan(75);
+    expect(draws).toBe(0);
+  });
+});
+
+describe('carrera', () => {
+  it('finanzas, fichajes y fin de temporada', () => {
+    const w = createWorld(5); newCareer(w, 'sel', 'Test');
+    const c = career(w); c.sponsor = c.sponsorOffers[0];
+    const cash0 = w.s.clubs.sel.cash;
+    const fa = marketSearch(w, { free: true })[0];
+    const r = tryBuy(w, fa.id, 0, wageDemand(w, fa), 2);
+    expect(r.ok).toBe(true); expect(fa.club).toBe('sel');
+    playSeason(w, true);
+    expect(c.ledger.length).toBeGreaterThan(10);
+    expect(w.s.clubs.sel.cash).not.toBe(cash0);
+    const res = careerSeasonEnd(w);
+    expect(res.obj.length).toBeGreaterThan(0);
+    w.endSeason(); newSeasonCareer(w);
+    expect(c.sponsorOffers.length).toBe(3);
+    void askingFee; void TEAM;
+  });
+});
