@@ -47,6 +47,7 @@ class App {
   squadView: 'list' | 'lineup' = 'list';
   busy = false;
   dbFilter = { text: '', nat: '', pos: '', team: '' };
+  weekFilter = '';
 
   constructor() {
     document.addEventListener('click', e => this.onClick(e));
@@ -268,7 +269,7 @@ class App {
     }
     const custom = comp.id.startsWith('custom');
     const actions = custom && !comp.champion ? `<div class="btns"><button class="btn pri" data-a="customRound" data-id="${comp.id}">Jugar fecha</button><button class="btn" data-a="customAll" data-id="${comp.id}">Simular todo</button></div>` : '';
-    return `<div class="spread" style="margin:8px 0"><h2>${H.esc(H.compTitle(comp))}</h2>${actions}</div><div class="tabs">${tabs.map(([k, n]) => `<button class="${this.compTab === k ? 'on' : ''}" data-a="compTab" data-id="${k}">${n}</button>`).join('')}</div>${body}`;
+    return `<div class="spread" style="margin:8px 0"><h2>${H.esc(H.compTitle(comp))}</h2>${actions}</div>${def.desc ? `<p class="muted small" style="margin:0 0 8px">${H.esc(def.desc)}</p>` : ''}<div class="tabs">${tabs.map(([k, n]) => `<button class="${this.compTab === k ? 'on' : ''}" data-a="compTab" data-id="${k}">${n}</button>`).join('')}</div>${body}`;
   }
   marketTab(): string {
     const w = this.w!; const c = career(w); const f = this.market;
@@ -329,6 +330,7 @@ class App {
     const w = this.w!;
     w.prepareWeek();
     const week = w.fixturesOfWeek();
+    if (this.weekFilter && !week.some(x => x.comp.id === this.weekFilter)) this.weekFilter = '';
     const seasonOver = w.s.week >= 52;
     const groups: Record<string, string> = { europa: 'Europa', sur: 'Hemisferio sur y Japón', sudamerica: 'Sudamérica', selecciones: 'Selecciones' };
     if (this.compSel) {
@@ -340,13 +342,14 @@ class App {
       <div class="wrap">
       ${seasonOver ? `<div class="card" style="margin-bottom:12px;border-color:var(--acc2)"><div class="spread"><b>🏆 Terminó la temporada ${w.s.year}/${String(w.s.year + 1).slice(2)}</b><button class="btn gold" data-a="freeNewSeason">Comenzar temporada ${w.s.year + 1}/${String(w.s.year + 2).slice(2)}</button></div></div>` : ''}
       <div class="grid g2">
-        <div class="card"><h3>Partidos de esta semana</h3>${week.length ? week.map(({ comp, f }) => H.fixtureRow(w, f, { watch: true, meta: H.compTitle(comp) + ' · ' + (f.stage === 'R' ? 'Fecha ' + f.round : f.stage) })).join('') : '<p class="muted">No hay partidos esta semana.</p>'}</div>
+        <div class="card"><div class="spread"><h3>Partidos de esta semana</h3>${week.length ? `<select data-a="weekFilter"><option value="">Todos los torneos (${week.length})</option>${[...new Set(week.map(x => x.comp.id))].map(id => `<option value="${id}" ${this.weekFilter === id ? 'selected' : ''}>${H.esc(COMP[id].name)} (${week.filter(x => x.comp.id === id).length})</option>`).join('')}</select>` : ''}</div>
+          ${(() => { const shown = week.filter(x => !this.weekFilter || x.comp.id === this.weekFilter); return shown.length ? shown.map(({ comp, f }) => H.fixtureRow(w, f, { watch: true, meta: H.compTitle(comp) + ' · ' + (f.stage === 'R' ? 'Fecha ' + f.round : f.stage) })).join('') : '<p class="muted">No hay partidos esta semana.</p>'; })()}</div>
         <div class="card"><h3>Base de jugadores</h3><p class="muted">${w.s.players.length.toLocaleString('es-CL')} jugadores en ${TEAMS.length} equipos. Busca por nombre, equipo, país o puesto.</p><button class="btn" data-a="playerDb">🔎 Explorar jugadores</button> <button class="btn" data-a="ranking">🌍 Ranking mundial</button>
           <h3 style="margin-top:14px">Torneo personalizado</h3><p class="muted">Arma tu propio torneo con los equipos que quieras: liga, liga con semifinales o eliminación directa.</p><button class="btn" data-a="customNew">➕ Crear torneo</button>
           ${w.s.customComps.length ? `<div style="margin-top:10px">${w.s.customComps.map(c => `<div class="spread" style="padding:4px 0"><a href="#" data-a="openComp" data-id="${c.id}">${H.esc(COMP[c.id].name)}</a><span class="muted small">${c.champion ? '🏆 ' + H.esc(TEAM[c.champion].name) : 'en juego'}</span></div>`).join('')}</div>` : ''}</div>
       </div>
       ${Object.entries(groups).map(([g, n]) => `<h3 style="margin-top:18px">${n}</h3><div class="grid g3">${w.s.comps.filter(c => COMP[c.id].region === g).map(c => this.compCard(c)).join('')}</div>`).join('')}
-      <h3 style="margin-top:18px">Próximamente esta temporada</h3><p class="muted small">El Mundial se juega en los años impares (próximo: ${w.s.year % 2 === 1 ? w.s.year : w.s.year + 1}) y el Nations Championship en los pares. The Rugby Championship no se juega en año de Mundial.</p>
+      <h3 style="margin-top:18px">Calendario internacional</h3><p class="muted small">El Mundial se juega cada 4 años (2027 en Australia, 2031 en Estados Unidos). La temporada anterior a cada Mundial se juegan los clasificatorios regionales y el repechaje; los 16 que llegan a octavos clasifican directo al siguiente. El Nations Championship y la Nations Cup se juegan en los años pares, y The Rugby Championship todos los años menos el del Mundial.</p>
       </div>`;
   }
   compCard(c: CompState): string {
@@ -662,6 +665,7 @@ class App {
       (this.market as any)[k] = el.type === 'checkbox' ? el.checked : el.value;
       if (el.tagName === 'SELECT' || el.type === 'checkbox') this.render();
     } else if (a === 'ticket' && w) { career(w).ticket = +el.value; }
+    else if (a === 'weekFilter') { this.weekFilter = el.value; this.render(); }
     else if (a === 'db') { (this.dbFilter as any)[el.dataset.k!] = el.value; this.dbModal(); }
   }
   onInput(e: Event) {

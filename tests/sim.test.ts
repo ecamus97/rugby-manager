@@ -119,3 +119,24 @@ describe('Nations Championship y Nations Cup', () => {
     expect(w.s.comps.find(c => c.id === 'sra')!.teams).toContain('cap');
   });
 });
+
+describe('Mundial cada 4 años y clasificación', () => {
+  it('2027 usa los clasificados reales; 2031 sale de octavos + anfitrión + clasificatorios', () => {
+    const w = createWorld(4);
+    const play = () => { for (let i = 0; i < 60; i++) { w.prepareWeek(); w.simulateWeek(); if (w.endWeek() === 'season-end') return; } };
+    expect(w.s.comps.some(c => c.id.startsWith('q_'))).toBe(false);
+    play(); w.endSeason(); // 2027
+    const rwc27 = w.s.comps.find(c => c.id === 'rwc')!;
+    expect(rwc27.teams).toContain('CAN'); expect(rwc27.teams).not.toContain('NAM');
+    play(); const r16 = Object.keys(rwc27.seeds); expect(r16.length).toBe(16);
+    w.endSeason(); expect(w.s.comps.some(c => c.id === 'rwc')).toBe(false); // 2028
+    play(); w.endSeason(); play(); w.endSeason(); // 2029, 2030
+    expect(w.s.year).toBe(2030);
+    expect(w.s.comps.some(c => c.id.startsWith('q_'))).toBe(true);
+    play(); w.endSeason(); // 2031
+    const rwc31 = w.s.comps.find(c => c.id === 'rwc')!;
+    expect(rwc31.teams.length).toBe(24); expect(new Set(rwc31.teams).size).toBe(24);
+    expect(rwc31.teams).toContain('USA');
+    for (const t of r16) expect(rwc31.teams).toContain(t);
+  }, 60000);
+});

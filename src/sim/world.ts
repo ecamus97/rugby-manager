@@ -1,6 +1,6 @@
 // Mundo: jugadores, clubes, competencias, calendario y temporadas
 import { TEAMS, TEAM, type TeamDef } from '../data/teams';
-import { COMPS, COMP, SEASON_WEEKS, EUROPE, registerCustom, type CompDef, type CustomDef } from '../data/competitions';
+import { COMPS, COMP, SEASON_WEEKS, EUROPE, QUALIFIERS, RWC_HOSTS, isRwcYear, registerCustom, type CompDef, type CustomDef } from '../data/competitions';
 import { REAL_PLAYERS_RAW } from '../data/realPlayers';
 import { CLUB_NAT_MIX, BROKEN_SURNAMES, namePool } from '../data/names';
 import { RNG } from './rng';
@@ -30,6 +30,7 @@ export interface WorldState {
   callups: Record<string, number[]>; mode: 'career' | 'free'; career: any; freeComp: string | null;
   customs: CustomDef[]; customComps: CompState[];
   ranking: Record<string, number>;
+  rwc: { auto: Record<number, string[]>; qualified: Record<number, string[]>; direct: string[]; rep: string[] };
 }
 
 export class World {
@@ -47,6 +48,7 @@ export class World {
       if (!p.cs) p.cs = {};
     }
     if (!s.ranking) s.ranking = initialRanking();
+    if (!s.rwc) s.rwc = { auto: {}, qualified: {}, direct: [], rep: [] };
     if (!s.players.some(p => p.club === 'cap')) { fillClubSquad(s, this.rng, TEAM['cap']); s.clubs['cap'] = makeClubState(s, TEAM['cap']); }
     for (const c of s.comps) if (c.id === 'nc' && !c.groups.length) {
       c.groups = [{ name: 'Grupo Norte', teams: c.teams.filter(t => EUROPE.has(t)) }, { name: 'Grupo Sur', teams: c.teams.filter(t => !EUROPE.has(t)) }];
@@ -183,6 +185,7 @@ export class World {
     return out;
   }
   prepareWeek() {
+    this.buildRepechage();
     for (const c of this.s.comps) this.ensureStage(c);
     // convocatorias de las selecciones que juegan esta semana
     this.s.callups = {};
@@ -410,10 +413,60 @@ export class World {
     else if (def.format.kind === 'league' && def.format.playoff === 'none' && c.fixtures.length && c.fixtures.every(f => f.played)) {
       const t = this.table(c); c.champion = t[0].team; c.runnerUp = t[1]?.team || null;
     }
+    if (c.id === 'rwc' && c.champion) this.s.rwc.auto[c.year + 4] = Object.keys(c.seeds);
     if (c.champion) {
       this.s.history.push({ year: c.year, comp: c.id, champion: c.champion, runnerUp: c.runnerUp });
       this.news(`🏆 ${TEAM[c.champion].name} campeón de ${def.name} ${seasonLabel(c.year, def)}.`, 'good', c.champion);
     }
+  }
+
+  // ---------- clasificación al Mundial ----------
+  rwcHost(y: number): string { return RWC_HOSTS[y] || this.rankingList().filter(n => n !== 'ARX')[(y * 7) % 10]; }
+  rwcTeams(y: number): string[] {
+    if (this.s.rwc.qualified[y]?.length === 24) return this.s.rwc.qualified[y];
+    if (y === 2027) return COMP['rwc'].teams.slice();
+    const host = this.rwcHost(y);
+    return [host, ...this.rankingList().filter(n => n !== 'ARX' && n !== host).slice(0, 23)];
+  }
+  /** Clasificados directos al Mundial y: los 16 de octavos del Mundial anterior y el anfitrión */
+  rwcDirect(y: number): string[] {
+    const auto = this.s.rwc.auto[y] || this.rankingList().filter(n => n !== 'ARX').slice(0, 16);
+    return [...new Set([...auto, this.rwcHost(y)])];
+  }
+  makeQualifier(def: CompDef, year: number): CompState | null {
+    const q = QUALIFIERS.find(x => x.id === def.id); const weeks = def.weeks(year); if (!q || !weeks) return null;
+    if (def.id === QUALIFIERS[0].id) { this.s.rwc.direct = this.rwcDirect(year + 1); this.s.rwc.rep = []; }
+    const direct = new Set(this.s.rwc.direct);
+    const rk = this.rankingList();
+    const maxTeams = def.format.kind === 'league' && def.format.legs === 2 ? Math.floor(weeks.length / 2) + 1 : weeks.length + 1;
+    const cand = q.teams.filter(t => !direct.has(t)).sort((a, b) => rk.indexOf(a) - rk.indexOf(b)).slice(0, maxTeams);
+    if (cand.length === 1) { this.s.rwc.direct.push(cand[0]); return null; }
+    if (cand.length < 2) return null;
+    return this.makeComp(def, year, cand);
+  }
+  /** Cuando terminan los regionales: reparte cupos y arma el repechaje */
+  buildRepechage() {
+    const def = COMP['q_rep']; const weeks = def.weeks(this.s.year); if (!weeks || this.s.week !== weeks[0]) return;
+    if (this.s.comps.some(c => c.id === 'q_rep')) return;
+    const rep: string[] = [];
+    for (const q of QUALIFIERS) {
+      const c = this.s.comps.find(x => x.id === q.id); if (!c) continue;
+      const t = this.table(c).map(s => s.team);
+      const won = t.slice(0, q.direct); this.s.rwc.direct.push(...won);
+      if (t[q.direct]) rep.push(t[q.direct]);
+      this.news(`🌍 Al Mundial ${this.s.year + 1} desde el ${COMP[q.id].name.toLowerCase()}: ${won.map(x => TEAM[x].name).join(' y ')}.${t[q.direct] ? ` ${TEAM[t[q.direct]].name} va al repechaje.` : ''}`, 'good');
+    }
+    this.s.rwc.rep = rep;
+    if (rep.length >= 2) { const c = this.makeComp(def, this.s.year, rep); if (c) this.s.comps.push(c); }
+  }
+  finalizeRwc(y: number) {
+    const list = [...new Set(this.s.rwc.direct)];
+    const rep = this.s.comps.find(c => c.id === 'q_rep');
+    const repOrder = rep ? this.table(rep).map(s => s.team) : this.s.rwc.rep;
+    for (const t of repOrder) if (list.length < 24 && !list.includes(t)) list.push(t);
+    for (const t of this.rankingList()) if (list.length < 24 && t !== 'ARX' && !list.includes(t)) list.push(t);
+    this.s.rwc.qualified[y] = list.slice(0, 24);
+    if (repOrder.length) this.news(`🌍 ${TEAM[repOrder[0]].name} gana el repechaje y completa los 24 del Mundial ${y}.`, 'good');
   }
 
   // ---------- temporada ----------
@@ -443,6 +496,9 @@ export class World {
       if (def.id === 'cc') c = this.makeComp(def, year, cc);
       else if (def.id === 'nc') c = this.makeComp(def, year, ncTeams, [{ name: 'Grupo Norte', teams: eu }, { name: 'Grupo Sur', teams: rest }]);
       else if (def.id === 'ncup') c = this.makeComp(def, year, next, [{ name: 'Grupo A', teams: ga }, { name: 'Grupo B', teams: gb }]);
+      else if (def.id === 'rwc') c = isRwcYear(year) ? this.makeComp(def, year, this.rwcTeams(year)) : null;
+      else if (def.id === 'q_rep') c = null; // se arma cuando terminan los clasificatorios regionales
+      else if (def.id.startsWith('q_')) c = this.makeQualifier(def, year);
       else c = this.makeComp(def, year);
       if (c) this.s.comps.push(c);
     }
@@ -492,6 +548,7 @@ export class World {
     const nFree = this.s.players.filter(p => !p.club).length;
     for (let i = nFree; i < 220; i++) this.s.players.push(makePlayer(this.rng, this.s.nextPid++, { nat: pickNat(this.rng, this.rng.pick(['FRA', 'ENG', 'RSA', 'NZL', 'AUS', 'ARG', 'FIJ', 'IRE', 'ITA', 'SCO', 'JPN', 'GEO'])), pos: this.rng.pick(POSITIONS), ovr: 58 + this.rng.range(0, 18), club: null }));
     this.reindex();
+    if (isRwcYear(this.s.year + 1) && this.s.year + 1 > 2027) this.finalizeRwc(this.s.year + 1);
     this.startSeason(this.s.year + 1);
   }
   aiFillSquad(team: string) {
@@ -513,7 +570,7 @@ export class World {
 }
 
 export function seasonLabel(year: number, def: CompDef) {
-  const calendarYear = ['srp', 'sra', 'sixn', 'jl1'].includes(def.id) ? year + 1 : ['nc', 'ncup', 'trc', 'rwc', 'sud', 'currie'].includes(def.id) ? year : null;
+  const calendarYear = ['srp', 'sra', 'sixn', 'jl1'].includes(def.id) ? year + 1 : ['nc', 'ncup', 'trc', 'rwc', 'sud', 'currie'].includes(def.id) ? year : def.id.startsWith('q_') ? year + 1 : null;
   return calendarYear != null ? String(calendarYear) : `${year}/${String(year + 1).slice(2)}`;
 }
 
@@ -554,7 +611,7 @@ function pickNat(rng: RNG, clubNat: string): string {
 // ---------- creación del mundo ----------
 export function createWorld(seed: number, year = 2026): World {
   const rng = new RNG(seed);
-  const s: WorldState = { v: 1, seed, rng: seed, year, week: 0, players: [], nextPid: 1, nextFid: 1, clubs: {}, comps: [], history: [], news: [], callups: {}, mode: 'free', career: null, freeComp: null, customs: [], customComps: [], ranking: {} };
+  const s: WorldState = { v: 1, seed, rng: seed, year, week: 0, players: [], nextPid: 1, nextFid: 1, clubs: {}, comps: [], history: [], news: [], callups: {}, mode: 'free', career: null, freeComp: null, customs: [], customComps: [], ranking: {}, rwc: { auto: {}, qualified: {}, direct: [], rep: [] } };
   // jugadores reales
   const seen = new Set<string>();
   for (const line of REAL_PLAYERS_RAW.trim().split('\n')) {
