@@ -8,10 +8,12 @@ Simulador y manager de rugby con las principales ligas del mundo y los torneos i
 |---|---|
 | Europa | Top 14 (con barrage), Gallagher Premiership, United Rugby Championship, Investec Champions Cup (grupos + octavos) |
 | Hemisferio sur y Japón | Super Rugby Pacific, Currie Cup, Japan Rugby League One |
-| Sudamérica | Súper Rugby Américas (Selknam, Pampas, Dogos XV, Tarucas, Peñarol, Cobras, Yacaré) |
-| Selecciones | Rugby World Cup (años impares, 24 equipos), Seis Naciones, The Rugby Championship, Nations Championship (años pares), Sudamericano |
+| Sudamérica | Súper Rugby Américas (Selknam, Pampas, Dogos XV, Tarucas, Capibaras, Peñarol, Cobras, Yacaré) |
+| Selecciones | Rugby World Cup (años impares, 24 equipos), Seis Naciones, The Rugby Championship, Nations Championship y Nations Cup (años pares, armadas con el ranking mundial), Sudamericano |
 
-77 clubes, 29 selecciones (incluida Argentina XV) y unos 3.400 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, fáciles de corregir.
+78 clubes, 29 selecciones (incluida Argentina XV) y unos 3.400 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, fáciles de corregir.
+
+Hay un **ranking mundial** de selecciones que se actualiza con cada test match, con una fórmula parecida a la de World Rugby. Los 12 primeros (6 europeos contra 6 del resto) juegan el Nations Championship: cada uno se enfrenta a los 6 del otro grupo y después hay finales por posición (1° vs 1° por el título, y así hasta el 11-12). Los 12 siguientes juegan la Nations Cup, con el mismo formato pero solo con final.
 
 ## Modo carrera
 

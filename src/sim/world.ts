@@ -1,6 +1,6 @@
 // Mundo: jugadores, clubes, competencias, calendario y temporadas
 import { TEAMS, TEAM, type TeamDef } from '../data/teams';
-import { COMPS, COMP, SEASON_WEEKS, registerCustom, type CompDef, type CustomDef } from '../data/competitions';
+import { COMPS, COMP, SEASON_WEEKS, EUROPE, registerCustom, type CompDef, type CustomDef } from '../data/competitions';
 import { REAL_PLAYERS_RAW } from '../data/realPlayers';
 import { CLUB_NAT_MIX, BROKEN_SURNAMES, namePool } from '../data/names';
 import { RNG } from './rng';
@@ -29,6 +29,7 @@ export interface WorldState {
   clubs: Record<string, ClubState>; comps: CompState[]; history: HistoryEntry[]; news: News[];
   callups: Record<string, number[]>; mode: 'career' | 'free'; career: any; freeComp: string | null;
   customs: CustomDef[]; customComps: CompState[];
+  ranking: Record<string, number>;
 }
 
 export class World {
@@ -44,6 +45,11 @@ export class World {
     for (const p of s.players) {
       if (!p.real && BROKEN_SURNAMES.has(p.ln)) { const pool = namePool(p.nat).l; p.ln = pool[p.id % pool.length]; }
       if (!p.cs) p.cs = {};
+    }
+    if (!s.ranking) s.ranking = initialRanking();
+    if (!s.players.some(p => p.club === 'cap')) { fillClubSquad(s, this.rng, TEAM['cap']); s.clubs['cap'] = makeClubState(s, TEAM['cap']); }
+    for (const c of s.comps) if (c.id === 'nc' && !c.groups.length) {
+      c.groups = [{ name: 'Grupo Norte', teams: c.teams.filter(t => EUROPE.has(t)) }, { name: 'Grupo Sur', teams: c.teams.filter(t => !EUROPE.has(t)) }];
     }
     this.reindex();
   }
@@ -135,7 +141,7 @@ export class World {
   nationPool(nat: string): Player[] {
     if (nat === 'ARX') {
       const top = new Set(this.s.callups['ARG'] || this.selectNation('ARG').map(p => p.id));
-      return this.s.players.filter(p => p.nat === 'ARG' && !top.has(p.id) && (p.club === null || ['pmp', 'dog', 'tar'].includes(p.club)));
+      return this.s.players.filter(p => p.nat === 'ARG' && !top.has(p.id) && (p.club === null || ['pmp', 'dog', 'tar', 'cap'].includes(p.club)));
     }
     return this.s.players.filter(p => p.nat === nat);
   }
@@ -202,6 +208,7 @@ export class World {
   applyResult(comp: CompState, f: Fixture, m: Match) {
     f.hs = m.score[0]; f.as = m.score[1]; f.htries = m.ts[0].tries; f.atries = m.ts[1].tries; f.played = true;
     f.mom = m.mom();
+    if (TEAM[f.home].national && f.home !== 'ARX' && f.away !== 'ARX') this.updateRanking(f.home, f.away, f.hs!, f.as!, !!f.neutral, comp.id === 'rwc');
     const ratings = m.ratings();
     const national = TEAM[f.home].national;
     for (const sd of m.s) for (const p of sd.inp.players) {
@@ -246,6 +253,17 @@ export class World {
     return 'ok';
   }
 
+  // ---------- ranking mundial (fórmula de World Rugby simplificada) ----------
+  rankingList(): string[] { return Object.keys(this.s.ranking).sort((a, b) => this.s.ranking[b] - this.s.ranking[a]); }
+  updateRanking(h: string, a: string, hs: number, as: number, neutral: boolean, worldCup: boolean) {
+    const R = this.s.ranking; if (R[h] == null || R[a] == null) return;
+    const d = Math.max(-10, Math.min(10, R[h] + (neutral ? 0 : 3) - R[a]));
+    let core = hs > as ? 1 - d / 10 : hs < as ? -(1 + d / 10) : -d / 10;
+    if (Math.abs(hs - as) > 15) core *= 1.5;
+    if (worldCup) core *= 2;
+    R[h] = Math.round((R[h] + core) * 100) / 100; R[a] = Math.round((R[a] - core) * 100) / 100;
+  }
+
   // ---------- tablas ----------
   table(c: CompState, group?: string): Standing[] {
     const teams = group ? c.groups.find(g => g.name === group)!.teams : c.groups.length ? c.teams : c.teams;
@@ -253,20 +271,20 @@ export class World {
     for (const t of teams) m.set(t, { team: t, p: 0, w: 0, d: 0, l: 0, pf: 0, pa: 0, tf: 0, ta: 0, bp: 0, pts: 0 });
     for (const f of c.fixtures) {
       if (!f.played) continue;
-      if (group ? f.stage !== group : !(f.stage === 'R' || f.stage === 'Fecha')) continue;
-      const h = m.get(f.home), a = m.get(f.away); if (!h || !a) continue;
+      if (group ? !(f.stage === group || f.stage === 'Fecha') : !(f.stage === 'R' || f.stage === 'Fecha')) continue;
+      const h = m.get(f.home), a = m.get(f.away); if (!h && !a) continue; // en grupos cruzados solo uno de los dos está en el grupo
       const add = (s: Standing, pf: number, pa: number, tf: number, ta: number) => {
         s.p++; s.pf += pf; s.pa += pa; s.tf += tf; s.ta += ta;
         if (pf > pa) { s.w++; s.pts += 4; } else if (pf === pa) { s.d++; s.pts += 2; } else { s.l++; if (pa - pf <= 7) { s.bp++; s.pts++; } }
         if (tf >= 4) { s.bp++; s.pts++; }
       };
-      add(h, f.hs!, f.as!, f.htries!, f.atries!); add(a, f.as!, f.hs!, f.atries!, f.htries!);
+      if (h) add(h, f.hs!, f.as!, f.htries!, f.atries!); if (a) add(a, f.as!, f.hs!, f.atries!, f.htries!);
     }
     return [...m.values()].sort((x, y) => y.pts - x.pts || y.w - x.w || (y.pf - y.pa) - (x.pf - x.pa) || y.tf - x.tf || TEAM[y.team].rep - TEAM[x.team].rep);
   }
 
   // ---------- competencias ----------
-  makeComp(def: CompDef, year: number, teamsOverride?: string[]): CompState | null {
+  makeComp(def: CompDef, year: number, teamsOverride?: string[], groupsOverride?: { name: string; teams: string[] }[]): CompState | null {
     const weeks = def.weeks(year); if (!weeks) return null;
     const teams = teamsOverride || def.teams.slice();
     const c: CompState = { id: def.id, year, teams, fixtures: [], groups: [], weeks, regRounds: 0, seeds: {}, champion: null, runnerUp: null };
@@ -288,8 +306,10 @@ export class World {
       for (const g of groups) roundRobin(g.teams, 1, this.rng).forEach((r, i) => r.forEach(([h, a]) => this.addFix(c, g.name, i + 1, weeks[i], h, a, true)));
       c.regRounds = 3;
     } else if (f.kind === 'cross') {
+      c.groups = groupsOverride || [{ name: 'Grupo A', teams: teams.slice(0, 6) }, { name: 'Grupo B', teams: teams.slice(6, 12) }];
+      const ga = c.groups[0].teams, gb = c.groups[1].teams;
       for (let r = 0; r < 6; r++) for (let i = 0; i < 6; i++) {
-        const A = f.a[i], B = f.b[(i + r) % 6];
+        const A = ga[i], B = gb[(i + r) % 6];
         const homeA = (i + r) % 2 === 0;
         this.addFix(c, 'Fecha', r + 1, weeks[r], homeA ? A : B, homeA ? B : A);
       }
@@ -358,11 +378,11 @@ export class World {
         ko(names[stageIdx], pairUp(names[stageIdx - 1]), fmt.kind === 'worldcup' || stageIdx === 3);
       }
     } else if (fmt.kind === 'cross') {
-      const tbl = this.table(c);
-      const A = tbl.filter(s => fmt.a.includes(s.team)).map(s => s.team), B = tbl.filter(s => fmt.b.includes(s.team)).map(s => s.team);
-      tbl.forEach((s, i) => c.seeds[s.team] = i + 1);
-      const names = ['Final', 'Tercer puesto', 'Quinto puesto', 'Séptimo puesto', 'Noveno puesto', 'Undécimo puesto'];
-      A.forEach((a, i) => { const f = this.addFix(c, names[i], 7, week, a, B[i], true); void f; });
+      const A = this.table(c, c.groups[0].name).map(s => s.team), B = this.table(c, c.groups[1].name).map(s => s.team);
+      this.table(c).forEach((s, i) => c.seeds[s.team] = i + 1);
+      const names = ['Final', 'Tercer puesto', 'Quinto puesto', 'Séptimo puesto', 'Noveno puesto', 'Puesto 11'];
+      const n = fmt.finals === 'all' ? A.length : 1;
+      for (let i = 0; i < n; i++) this.addFix(c, names[i], 7, week, A[i], B[i], true);
     } else if (fmt.kind === 'cup') {
       const total = c.weeks.length; const left = total - stageIdx;
       const name = left === 1 ? 'Final' : left === 2 ? 'Semifinal' : left === 3 ? 'Cuartos' : left === 4 ? 'Octavos' : `Ronda ${stageIdx + 1}`;
@@ -412,8 +432,18 @@ export class World {
     const cc = this.ccTeams();
     this.s.year = year; this.s.week = 0;
     this.s.comps = [];
+    const rk = this.rankingList().filter(n => n !== 'ARX');
+    const eu = rk.filter(n => EUROPE.has(n)).slice(0, 6), rest = rk.filter(n => !EUROPE.has(n)).slice(0, 6);
+    const ncTeams = [...eu, ...rest];
+    const next = rk.filter(n => !ncTeams.includes(n)).slice(0, 12);
+    const ga: string[] = [], gb: string[] = [];
+    next.forEach((n, i) => ((i % 4 === 0 || i % 4 === 3) ? ga : gb).push(n));
     for (const def of COMPS) {
-      const c = this.makeComp(def, year, def.id === 'cc' ? cc : undefined);
+      let c: CompState | null;
+      if (def.id === 'cc') c = this.makeComp(def, year, cc);
+      else if (def.id === 'nc') c = this.makeComp(def, year, ncTeams, [{ name: 'Grupo Norte', teams: eu }, { name: 'Grupo Sur', teams: rest }]);
+      else if (def.id === 'ncup') c = this.makeComp(def, year, next, [{ name: 'Grupo A', teams: ga }, { name: 'Grupo B', teams: gb }]);
+      else c = this.makeComp(def, year);
       if (c) this.s.comps.push(c);
     }
     for (const p of this.s.players) resetSeasonStats(p);
@@ -483,7 +513,7 @@ export class World {
 }
 
 export function seasonLabel(year: number, def: CompDef) {
-  const calendarYear = ['srp', 'sra', 'sixn', 'jl1'].includes(def.id) ? year + 1 : ['nc', 'trc', 'rwc', 'sud', 'currie'].includes(def.id) ? year : null;
+  const calendarYear = ['srp', 'sra', 'sixn', 'jl1'].includes(def.id) ? year + 1 : ['nc', 'ncup', 'trc', 'rwc', 'sud', 'currie'].includes(def.id) ? year : null;
   return calendarYear != null ? String(calendarYear) : `${year}/${String(year + 1).slice(2)}`;
 }
 
@@ -524,7 +554,7 @@ function pickNat(rng: RNG, clubNat: string): string {
 // ---------- creación del mundo ----------
 export function createWorld(seed: number, year = 2026): World {
   const rng = new RNG(seed);
-  const s: WorldState = { v: 1, seed, rng: seed, year, week: 0, players: [], nextPid: 1, nextFid: 1, clubs: {}, comps: [], history: [], news: [], callups: {}, mode: 'free', career: null, freeComp: null, customs: [], customComps: [] };
+  const s: WorldState = { v: 1, seed, rng: seed, year, week: 0, players: [], nextPid: 1, nextFid: 1, clubs: {}, comps: [], history: [], news: [], callups: {}, mode: 'free', career: null, freeComp: null, customs: [], customComps: [], ranking: {} };
   // jugadores reales
   const seen = new Set<string>();
   for (const line of REAL_PLAYERS_RAW.trim().split('\n')) {
@@ -537,18 +567,7 @@ export function createWorld(seed: number, year = 2026): World {
     s.players.push(p);
   }
   // completar planteles de clubes
-  for (const t of TEAMS) {
-    if (t.national) continue;
-    const have = s.players.filter(p => p.club === t.id);
-    for (const pos of POSITIONS) {
-      const n = have.filter(p => p.pos === pos).length;
-      for (let i = n; i < SQUAD_TEMPLATE[pos]; i++) {
-        const depth = i / SQUAD_TEMPLATE[pos];
-        const target = t.rep - 9 - depth * 8 + rng.range(-4, 3);
-        s.players.push(makePlayer(rng, s.nextPid++, { nat: pickNat(rng, t.nat), pos, ovr: target, club: t.id }));
-      }
-    }
-  }
+  for (const t of TEAMS) if (!t.national) fillClubSquad(s, rng, t);
   // completar selecciones con jugadores de ligas locales
   for (const t of TEAMS) {
     if (!t.national || t.id === 'ARX') continue;
@@ -562,15 +581,8 @@ export function createWorld(seed: number, year = 2026): World {
   // agentes libres
   for (let i = 0; i < 180; i++) s.players.push(makePlayer(rng, s.nextPid++, { nat: rng.pick(['FRA', 'ENG', 'RSA', 'NZL', 'AUS', 'ARG', 'FIJ', 'IRE', 'ITA', 'SCO', 'JPN', 'GEO', 'SAM', 'TGA', 'URU', 'CHI']), pos: rng.pick(POSITIONS), ovr: 58 + rng.range(0, 18), club: null }));
   // clubes
-  for (const t of TEAMS) {
-    const wages = s.players.filter(p => p.club === t.id).reduce((a, p) => a + p.wage, 0) / 1000;
-    s.clubs[t.id] = {
-      id: t.id, tactics: { ...DEFAULT_TACTICS, style: t.rep > 85 ? 'expansive' : t.nat === 'RSA' || t.nat === 'FRA' ? 'forwards' : 'balanced' },
-      lineup: null, cash: Math.round((wages * 0.25 + t.rep / 20) * 10) / 10, rep: t.rep,
-      infra: { stadium: lvl(t.rep), training: lvl(t.rep), academy: lvl(t.rep - 4), medical: lvl(t.rep - 2) },
-      fans: Math.round(40 + t.rep / 2), sponsor: null,
-    };
-  }
+  for (const t of TEAMS) s.clubs[t.id] = makeClubState(s, t);
+  s.ranking = initialRanking();
   s.rng = rng.s;
   const w = new World(s);
   w.rng.s = rng.s;
@@ -578,5 +590,31 @@ export function createWorld(seed: number, year = 2026): World {
   return w;
 }
 const lvl = (rep: number) => Math.max(1, Math.min(5, Math.round((rep - 55) / 9)));
+function fillClubSquad(s: WorldState, rng: RNG, t: TeamDef) {
+  const have = s.players.filter(p => p.club === t.id);
+  for (const pos of POSITIONS) {
+    const n = have.filter(p => p.pos === pos).length;
+    for (let i = n; i < SQUAD_TEMPLATE[pos]; i++) {
+      const depth = i / SQUAD_TEMPLATE[pos];
+      const target = t.rep - 9 - depth * 8 + rng.range(-4, 3);
+      s.players.push(makePlayer(rng, s.nextPid++, { nat: pickNat(rng, t.nat), pos, ovr: target, club: t.id }));
+    }
+  }
+}
+function makeClubState(s: WorldState, t: TeamDef): ClubState {
+  const wages = s.players.filter(p => p.club === t.id).reduce((a, p) => a + p.wage, 0) / 1000;
+  return {
+    id: t.id, tactics: { ...DEFAULT_TACTICS, style: t.rep > 85 ? 'expansive' : t.nat === 'RSA' || t.nat === 'FRA' ? 'forwards' : 'balanced' },
+    lineup: null, cash: Math.round((wages * 0.25 + t.rep / 20) * 10) / 10, rep: t.rep,
+    infra: { stadium: lvl(t.rep), training: lvl(t.rep), academy: lvl(t.rep - 4), medical: lvl(t.rep - 2) },
+    fans: Math.round(40 + t.rep / 2), sponsor: null,
+  };
+}
+/** Puntos iniciales del ranking según el nivel de cada selección */
+function initialRanking(): Record<string, number> {
+  const r: Record<string, number> = {};
+  for (const t of TEAMS) if (t.national && t.id !== 'ARX') r[t.id] = Math.round((40 + (t.rep - 44) * 0.95) * 100) / 100;
+  return r;
+}
 
 export { FORWARDS, WEIGHTS, ovrAt };

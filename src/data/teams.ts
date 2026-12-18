@@ -96,6 +96,7 @@ export const TEAMS: TeamDef[] = [
   T('pen', 'Peñarol Rugby', 'PEÑ', 'URU', '#ffd200', '#111111', 'Estadio Charrúa', 14000, 63),
   T('cob', 'Cobras Brasil XV', 'COB', 'BRA', '#009c3b', '#ffdf00', 'Estádio Nicolau Alayon', 9000, 55),
   T('yac', 'Yacaré XV', 'YAC', 'PAR', '#d52b1e', '#0038a8', 'Estadio Héroes de Curupayty', 6000, 54),
+  T('cap', 'Capibaras XV', 'CAP', 'ARG', '#1d4fa0', '#f2c500', 'Estadio Jockey Club Rosario', 6000, 60),
   // ---------- Selecciones ----------
   N('NZL', 'Nueva Zelanda', '#111111', '#ffffff', 'Eden Park', 50000, 92),
   N('RSA', 'Sudáfrica', '#007a4d', '#ffb612', 'Ellis Park', 62500, 95),

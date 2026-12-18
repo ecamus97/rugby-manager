@@ -228,7 +228,7 @@ class App {
   compsTab(): string {
     const w = this.w!; const c = career(w);
     if (!this.compSel) this.compSel = leagueOf(w, c.team) || w.s.comps[0].id;
-    return `<div class="tabs">${w.allComps().map(x => `<button class="${x.id === this.compSel ? 'on' : ''}" data-a="openComp" data-id="${x.id}">${COMP[x.id].short === 'CUS' ? H.esc(COMP[x.id].name) : COMP[x.id].name}</button>`).join('')}</div>` + this.compBody(w.allComps().find(x => x.id === this.compSel)!, c.team);
+    return `<div class="btns" style="justify-content:flex-end;margin-bottom:6px"><button class="btn sm" data-a="ranking">🌍 Ranking mundial</button></div><div class="tabs">${w.allComps().map(x => `<button class="${x.id === this.compSel ? 'on' : ''}" data-a="openComp" data-id="${x.id}">${COMP[x.id].short === 'CUS' ? H.esc(COMP[x.id].name) : COMP[x.id].name}</button>`).join('')}</div>` + this.compBody(w.allComps().find(x => x.id === this.compSel)!, c.team);
   }
   compBody(comp: CompState | undefined, me?: string): string {
     const w = this.w!; if (!comp) return '<p class="muted">Competencia no disponible esta temporada.</p>';
@@ -236,7 +236,7 @@ class App {
     const tabs = [['table', def.format.kind === 'cup' ? 'Cuadro' : 'Tabla'], ['fixtures', 'Partidos'], ['stats', 'Estadísticas'], ['history', 'Palmarés']];
     let body = '';
     if (this.compTab === 'table') {
-      if (comp.groups.length) body = `<div class="grid g2">${comp.groups.map(g => `<div class="card"><h3>${H.esc(g.name)}</h3>${H.standingsTable(w, w.table(comp, g.name), me, def.format.kind === 'pools' ? 4 : 2)}</div>`).join('')}</div>`;
+      if (comp.groups.length) body = (def.format.kind === 'cross' ? `<p class="muted small">Cada equipo juega contra los 6 del otro grupo. Después, ${def.format.finals === 'all' ? 'el 1° de cada grupo juega la final, el 2° contra el 2° por el tercer puesto, y así hasta el puesto 11-12' : 'los dos primeros de cada grupo juegan la final'}. Los equipos salen del ranking mundial.</p>` : '') + `<div class="grid g2">${comp.groups.map(g => `<div class="card"><h3>${H.esc(g.name)}</h3>${H.standingsTable(w, w.table(comp, g.name), me, def.format.kind === 'pools' ? 4 : def.format.kind === 'cross' ? 1 : 2)}</div>`).join('')}</div>`;
       else if (def.format.kind === 'cup') body = '';
       else {
         const f = def.format; const cut = f.kind === 'league' ? (f.playoff === 'top14' || f.playoff === 'qf6' ? 6 : f.playoff === 'qf8' ? 8 : f.playoff === 'sf' ? 4 : 0) : f.kind === 'cross' ? 0 : 0;
@@ -341,7 +341,7 @@ class App {
       ${seasonOver ? `<div class="card" style="margin-bottom:12px;border-color:var(--acc2)"><div class="spread"><b>🏆 Terminó la temporada ${w.s.year}/${String(w.s.year + 1).slice(2)}</b><button class="btn gold" data-a="freeNewSeason">Comenzar temporada ${w.s.year + 1}/${String(w.s.year + 2).slice(2)}</button></div></div>` : ''}
       <div class="grid g2">
         <div class="card"><h3>Partidos de esta semana</h3>${week.length ? week.map(({ comp, f }) => H.fixtureRow(w, f, { watch: true, meta: H.compTitle(comp) + ' · ' + (f.stage === 'R' ? 'Fecha ' + f.round : f.stage) })).join('') : '<p class="muted">No hay partidos esta semana.</p>'}</div>
-        <div class="card"><h3>Base de jugadores</h3><p class="muted">${w.s.players.length.toLocaleString('es-CL')} jugadores en ${TEAMS.length} equipos. Busca por nombre, equipo, país o puesto.</p><button class="btn" data-a="playerDb">🔎 Explorar jugadores</button>
+        <div class="card"><h3>Base de jugadores</h3><p class="muted">${w.s.players.length.toLocaleString('es-CL')} jugadores en ${TEAMS.length} equipos. Busca por nombre, equipo, país o puesto.</p><button class="btn" data-a="playerDb">🔎 Explorar jugadores</button> <button class="btn" data-a="ranking">🌍 Ranking mundial</button>
           <h3 style="margin-top:14px">Torneo personalizado</h3><p class="muted">Arma tu propio torneo con los equipos que quieras: liga, liga con semifinales o eliminación directa.</p><button class="btn" data-a="customNew">➕ Crear torneo</button>
           ${w.s.customComps.length ? `<div style="margin-top:10px">${w.s.customComps.map(c => `<div class="spread" style="padding:4px 0"><a href="#" data-a="openComp" data-id="${c.id}">${H.esc(COMP[c.id].name)}</a><span class="muted small">${c.champion ? '🏆 ' + H.esc(TEAM[c.champion].name) : 'en juego'}</span></div>`).join('')}</div>` : ''}</div>
       </div>
@@ -622,6 +622,12 @@ class App {
       case 'freeSeason': this.simSeason(); return;
       case 'freeNewSeason': w!.endSeason(); this.save(); this.render(); this.toast(`Temporada ${w!.s.year}/${String(w!.s.year + 1).slice(2)}`); return;
       case 'playerDb': this.dbModal(); return;
+      case 'ranking': {
+        const list = w!.rankingList();
+        this.modal(`<div class="spread"><h2>Ranking mundial</h2><button class="btn" data-a="closeModal">Cerrar</button></div><p class="muted small">Se actualiza con cada test match (fórmula tipo World Rugby: ganarle a uno mejor rankeado suma más, los partidos por más de 15 valen 1,5 y los del Mundial el doble). Los 12 primeros (6 europeos y 6 del resto) juegan el Nations Championship y los 12 siguientes la Nations Cup.</p>
+          <table class="t"><tr><th>#</th><th>Selección</th><th class="n">Puntos</th></tr>${list.map((n, i) => `<tr class="click ${i === 11 ? 'cut' : ''}" data-a="team" data-id="${n}"><td>${i + 1}</td><td>${H.badge(n, 20)} ${H.esc(TEAM[n].name)}</td><td class="n">${w!.s.ranking[n].toFixed(2)}</td></tr>`).join('')}</table>`);
+        return;
+      }
       case 'dbSearch': this.dbModal(); return;
       case 'customNew': this.customModal(); return;
       case 'customKind': this.customModal(id); return;

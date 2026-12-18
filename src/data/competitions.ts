@@ -4,7 +4,7 @@ export type Format =
   | { kind: 'league'; legs: 1 | 2; playoff: 'top14' | 'sf' | 'qf8' | 'qf6' | 'none' }
   | { kind: 'pools'; pools: number; advance: number } // Champions Cup: grupos + octavos
   | { kind: 'worldcup' }                               // 6 grupos de 4, octavos con mejores terceros
-  | { kind: 'cross'; a: string[]; b: string[] }        // Nations Championship: conferencia norte vs sur + finales
+  | { kind: 'cross'; finals: 'all' | 'final' }         // dos grupos que se cruzan (cada uno juega contra todo el otro grupo) + finales
   | { kind: 'cup' };                                   // eliminación directa (torneos personalizados)
 
 export interface CompDef {
@@ -41,7 +41,7 @@ export const COMPS: CompDef[] = [
     teams: ['wkn', 'sng', 'kub', 'blp', 'tvb', 'kob', 'can', 'svr', 'mhh', 'urd', 'sgd', 'brm'],
     format: { kind: 'league', legs: 2, playoff: 'sf' }, weeks: () => [...range(23, 44), 46, 47] },
   { id: 'sra', name: 'Súper Rugby Américas', short: 'SRA', region: 'sudamerica', national: false, color: '#0b5a2b', prize: 0.5,
-    teams: ['sel', 'pmp', 'dog', 'tar', 'pen', 'cob', 'yac'],
+    teams: ['sel', 'pmp', 'dog', 'tar', 'cap', 'pen', 'cob', 'yac'],
     format: { kind: 'league', legs: 2, playoff: 'sf' }, weeks: () => [...range(30, 43), 44, 45] },
   // ---------- selecciones ----------
   { id: 'sixn', name: 'Seis Naciones', short: '6N', region: 'selecciones', national: true, color: '#0a2240', prize: 6,
@@ -50,15 +50,18 @@ export const COMPS: CompDef[] = [
     teams: ['NZL', 'RSA', 'AUS', 'ARG'], format: { kind: 'league', legs: 2, playoff: 'none' },
     weeks: y => y % 2 === 1 ? null : [4, 5, 7, 8, 9, 10] },
   { id: 'nc', name: 'Nations Championship', short: 'NC', region: 'selecciones', national: true, color: '#7a1f2b', prize: 6,
-    teams: ['FRA', 'IRE', 'ENG', 'SCO', 'WAL', 'ITA', 'NZL', 'RSA', 'AUS', 'ARG', 'FIJ', 'JPN'],
-    format: { kind: 'cross', a: ['FRA', 'IRE', 'ENG', 'SCO', 'WAL', 'ITA'], b: ['NZL', 'RSA', 'AUS', 'ARG', 'FIJ', 'JPN'] },
-    weeks: y => y % 2 === 0 ? [0, 1, 2, 17, 18, 19, 20] : null },
+    teams: [], // los 12 mejores del ranking: 6 europeos (Grupo Norte) contra 6 del resto (Grupo Sur)
+    format: { kind: 'cross', finals: 'all' }, weeks: y => y % 2 === 0 ? [0, 1, 2, 17, 18, 19, 20] : null },
+  { id: 'ncup', name: 'Nations Cup', short: 'NCUP', region: 'selecciones', national: true, color: '#3d5a80', prize: 1,
+    teams: [], // los 12 siguientes del ranking, en dos grupos que se cruzan; solo se juega la final
+    format: { kind: 'cross', finals: 'final' }, weeks: y => y % 2 === 0 ? [0, 1, 2, 17, 18, 19, 20] : null },
   { id: 'rwc', name: 'Rugby World Cup', short: 'RWC', region: 'selecciones', national: true, color: '#b8860b', prize: 10,
     teams: ['RSA', 'IRE', 'FRA', 'NZL', 'ENG', 'ARG', 'SCO', 'AUS', 'FIJ', 'ITA', 'WAL', 'JPN', 'GEO', 'SAM', 'TGA', 'URU', 'CHI', 'ESP', 'POR', 'USA', 'ROU', 'HKG', 'NAM', 'ZIM'],
     format: { kind: 'worldcup' }, weeks: y => y % 2 === 1 ? [12, 13, 14, 15, 16, 17, 18] : null },
   { id: 'sud', name: 'Sudamericano', short: 'SUD', region: 'selecciones', national: true, color: '#d52b1e', prize: 0.3,
-    teams: ['CHI', 'URU', 'ARX', 'BRA', 'PAR', 'COL'], format: { kind: 'league', legs: 1, playoff: 'none' }, weeks: () => [1, 2, 3, 4, 5] },
+    teams: ['CHI', 'URU', 'ARX', 'BRA', 'PAR', 'COL'], format: { kind: 'league', legs: 1, playoff: 'none' }, weeks: () => [6, 7, 8, 9, 10] },
 ];
+export const EUROPE = new Set(['FRA', 'IRE', 'ENG', 'SCO', 'WAL', 'ITA', 'GEO', 'ESP', 'POR', 'ROU']);
 export const COMP: Record<string, CompDef> = Object.fromEntries(COMPS.map(c => [c.id, c]));
 
 export const SEASON_WEEKS = 52;

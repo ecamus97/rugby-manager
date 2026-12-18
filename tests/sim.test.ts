@@ -98,3 +98,24 @@ describe('estadísticas por competencia', () => {
     expect(w.s.players.some(p => /^(van|der|du)$/.test(p.ln))).toBe(false);
   });
 });
+
+describe('Nations Championship y Nations Cup', () => {
+  it('se arman con el ranking y juegan sus finales', () => {
+    const w = createWorld(9);
+    const rk = w.rankingList();
+    const nc = w.s.comps.find(c => c.id === 'nc')!, ncup = w.s.comps.find(c => c.id === 'ncup')!;
+    expect(nc.teams.length).toBe(12); expect(ncup.teams.length).toBe(12);
+    expect(nc.groups[0].teams.every(t => ['FRA', 'IRE', 'ENG', 'SCO', 'WAL', 'ITA', 'GEO', 'ESP', 'POR', 'ROU'].includes(t))).toBe(true);
+    expect(ncup.teams.some(t => nc.teams.includes(t))).toBe(false);
+    for (let i = 0; i < 22; i++) { w.prepareWeek(); w.simulateWeek(); w.endWeek(); }
+    const fin = nc.fixtures.filter(f => f.round === 7);
+    expect(fin.length).toBe(6);
+    const A = w.table(nc, nc.groups[0].name), B = w.table(nc, nc.groups[1].name);
+    expect(A.every(s => s.p === 6) && B.every(s => s.p === 6)).toBe(true);
+    expect(fin[0].stage).toBe('Final'); expect([fin[0].home, fin[0].away].sort()).toEqual([A[0].team, B[0].team].sort());
+    expect(ncup.fixtures.filter(f => f.round === 7).length).toBe(1);
+    expect(nc.champion).toBeTruthy(); expect(ncup.champion).toBeTruthy();
+    expect(rk.length).toBeGreaterThan(20);
+    expect(w.s.comps.find(c => c.id === 'sra')!.teams).toContain('cap');
+  });
+});
