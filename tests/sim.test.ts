@@ -83,3 +83,18 @@ describe('carrera', () => {
     void askingFee; void TEAM;
   });
 });
+
+describe('estadísticas por competencia', () => {
+  it('solo cuentan los partidos de esa competencia', () => {
+    const w = createWorld(21);
+    let guard = 0;
+    while (!w.s.comps.find(c => c.id === 'trc')!.fixtures.some(f => f.played) && guard++ < 20) { w.prepareWeek(); w.simulateWeek(); w.endWeek(); }
+    const trc = w.s.comps.find(c => c.id === 'trc')!;
+    const played = trc.fixtures.filter(f => f.played);
+    const tries = played.reduce((a, f) => a + f.htries! + f.atries!, 0);
+    const statTries = w.s.players.reduce((a, p) => a + (p.cs?.trc?.tries || 0), 0);
+    expect(statTries).toBeLessThanOrEqual(tries); // los tries penales no tienen autor
+    expect(w.s.players.filter(p => p.cs?.trc).every(p => p.cs!.trc.apps <= played.length)).toBe(true);
+    expect(w.s.players.some(p => /^(van|der|du)$/.test(p.ln))).toBe(false);
+  });
+});

@@ -69,7 +69,7 @@ export function makePlayer(rng: RNG, id: number, o: { nat: string; pos: Pos; ovr
   p.wage = baseWage(p);
   return p;
 }
-export function resetSeasonStats(p: Player) { p.st = emptyStats(); }
+export function resetSeasonStats(p: Player) { p.st = emptyStats(); p.cs = {}; }
 
 export function baseWage(p: Player): number { // miles de euros al año
   const o = ovr(p);

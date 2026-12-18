@@ -1,5 +1,5 @@
 // Nombres para generar jugadores ficticios según nacionalidad
-const s = (x: string) => x.trim().split(/\s+/);
+const s = (x: string) => x.trim().split(/\s+/).map(w => w.replace(/_/g, ' ')); // '_' une apellidos compuestos
 
 export const NAMES: Record<string, { f: string[]; l: string[] }> = {
   FRA: { f: s('Hugo Louis Jules Arthur Léo Tom Mathis Théo Lucas Nathan Baptiste Romain Clément Maxime Antoine Pierre Yanis Enzo Kylian Gaëtan Bastien Florian Quentin Adrien Thibault Victor Alexis Rémi Corentin'),
@@ -15,9 +15,9 @@ export const NAMES: Record<string, { f: string[]; l: string[] }> = {
   ITA: { f: s('Matteo Lorenzo Alessandro Andrea Tommaso Federico Riccardo Giacomo Leonardo Marco Davide Simone Luca Niccolò Edoardo Filippo Gabriele Michele Pietro Nicola'),
     l: s('Rossi Russo Ferrari Esposito Bianchi Romano Colombo Ricci Marino Greco Bruno Gallo Conti De Luca Costa Mancini Barbieri Lombardi Moretti Fontana Santoro Rinaldi Cattaneo Bassi') },
   RSA: { f: s('Ruan Jaco Pieter Johan Werner Francois Dewald Juan Morné Hendré Sibusiso Lwazi Thando Sipho Bongani Siyabonga Lukhanyo Andile Wandisile Jean Gerrit Wian Rikus Cobus Ethan Luan'),
-    l: s('van der Merwe Botha Pretorius Venter du Plessis Nel Coetzee Fourie Steyn Smit Kruger Visser Jacobs Erasmus Engelbrecht Ndlovu Mthembu Dlamini Nkosi Khumalo Zulu Mokoena Booysen Marais Vermeulen Swanepoel') },
+    l: s('van_der_Merwe Botha Pretorius Venter du_Plessis Nel Coetzee Fourie Steyn Smit Kruger Visser Jacobs Erasmus Engelbrecht Ndlovu Mthembu Dlamini Nkosi Khumalo Zulu Mokoena Booysen Marais Vermeulen Swanepoel') },
   NZL: { f: s('Liam Jack Noah Oliver James Lucas Tane Wiremu Hemi Riley Mason Caleb Ethan Sione Josh Leroy Brad Kade Fletcher Ollie Tamati Rameka Isaia Sam Cody'),
-    l: s("Smith Wilson Williams Brown Taylor Ngata Parata Tuilagi Ioane Fifita Tupou Te Aute Walker Henare Moana Herewini Kereama Tangitu Tipene Paewai Reihana Afoa Lealaiauloto Pou Tuhoe Kingi") },
+    l: s("Smith Wilson Williams Brown Taylor Ngata Parata Tuilagi Ioane Fifita Tupou Te_Aute Walker Henare Moana Herewini Kereama Tangitu Tipene Paewai Reihana Afoa Lealaiauloto Pou Tuhoe Kingi") },
   AUS: { f: s('Jack Lachlan Cooper Mitchell Harrison Riley Tom Hamish Angus Dylan Jake Sione Kurtley Lalakai Isaac Zac Max Darcy Fergus Taine Kye'),
     l: s('Smith Jones Williams Brown Wilson Taylor Johnson White Martin Anderson Thompson Kelly Nguyen Ryan Walker Harris Lewis Robinson Campbell Clark Hodge Fainga\'a Kerevi Tupou Salakaia') },
   ARG: { f: s('Santiago Matías Tomás Juan Ignacio Joaquín Agustín Facundo Nicolás Lucas Bautista Felipe Lautaro Mateo Gonzalo Franco Pedro Benjamín Manuel Rodrigo Julián Martín Lisandro Valentín'),
@@ -53,7 +53,7 @@ export const NAMES: Record<string, { f: string[]; l: string[] }> = {
   ROU: { f: s('Andrei Alexandru Ionuț Mihai Florin Cristian Marius Adrian Ștefan Gabriel Vlad Daniel Robert Răzvan'),
     l: s('Popescu Ionescu Popa Dumitru Stan Stoica Gheorghe Matei Ciobanu Rusu Constantin Munteanu Lazăr Surdu Tăbăcaru') },
   NAM: { f: s('Johan Petrus Tiaan Wian Lesley Gerswin Cliven Divan Richard Max Andre Torsten'),
-    l: s('van der Westhuizen Kotze Botha Mouton Rossouw Loubser Klazen Swanepoel Greyling Nortje Retief Theron') },
+    l: s('van_der_Westhuizen Kotze Botha Mouton Rossouw Loubser Klazen Swanepoel Greyling Nortje Retief Theron') },
   HKG: { f: s('Matt Ben Josh Max Liam Jamie Callum Hugo Ka Ho Chun Wai Lok Tak Yan'),
     l: s('Chan Wong Lee Cheung Lau Ng Smith Rosslee Brown Taylor Kwok Yeung Lam Leung Dixon') },
   ZIM: { f: s('Tinotenda Tafadzwa Takudzwa Tapiwa Tendai Brandon Godfrey Ian Keith Ngoni Simba Kudakwashe'),
@@ -78,3 +78,6 @@ export const CLUB_NAT_MIX: Record<string, [string, number][]> = {
   CHI: [['CHI', 92], ['ARG', 5], ['URU', 3]], ARG: [['ARG', 100]], URU: [['URU', 95], ['ARG', 5]],
   BRA: [['BRA', 90], ['ARG', 10]], PAR: [['PAR', 88], ['ARG', 12]],
 };
+
+/** Arregla apellidos cortados en partidas guardadas con la versión anterior */
+export const BROKEN_SURNAMES = new Set(['van', 'der', 'du', 'Te', 'Merwe', 'Plessis', 'Aute', 'Westhuizen']);

@@ -2,7 +2,7 @@
 import { TEAMS, TEAM, type TeamDef } from '../data/teams';
 import { COMPS, COMP, SEASON_WEEKS, registerCustom, type CompDef, type CustomDef } from '../data/competitions';
 import { REAL_PLAYERS_RAW } from '../data/realPlayers';
-import { CLUB_NAT_MIX } from '../data/names';
+import { CLUB_NAT_MIX, BROKEN_SURNAMES, namePool } from '../data/names';
 import { RNG } from './rng';
 import { makePlayer, ovr, matchOvr, ovrAt, resetSeasonStats, weeklyDevelopment, baseWage, WEIGHTS } from './players';
 import { Match, type SideInput } from './engine';
@@ -41,6 +41,10 @@ export class World {
     this.s = s; this.rng = new RNG(1); this.rng.s = s.rng;
     s.customs = s.customs || []; s.customComps = s.customComps || [];
     for (const c of s.customs) registerCustom(c);
+    for (const p of s.players) {
+      if (!p.real && BROKEN_SURNAMES.has(p.ln)) { const pool = namePool(p.nat).l; p.ln = pool[p.id % pool.length]; }
+      if (!p.cs) p.cs = {};
+    }
     this.reindex();
   }
   allComps(): CompState[] { return [...this.s.comps, ...this.s.customComps]; }
@@ -203,6 +207,9 @@ export class World {
     for (const sd of m.s) for (const p of sd.inp.players) {
       const st = m.ps.get(p.id)!; if (st.on < 0) continue;
       p.st.apps++; p.st.tries += st.tries; p.st.pts += st.pts; p.st.tkl += st.tkl; p.st.yc += st.yc; p.st.rc += st.rc; p.st.mins += st.mins;
+      if (!p.cs) p.cs = {};
+      const cs = p.cs[comp.id] || (p.cs[comp.id] = { apps: 0, tries: 0, pts: 0, tkl: 0, mom: 0 });
+      cs.apps++; cs.tries += st.tries; cs.pts += st.pts; cs.tkl += st.tkl; if (p.id === f.mom) cs.mom++;
       p.car.apps++; p.car.tries += st.tries; p.car.pts += st.pts;
       if (p.id === f.mom) p.st.mom++;
       if (national) p.caps++;

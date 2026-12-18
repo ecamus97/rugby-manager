@@ -12,12 +12,14 @@ export const ATTR_NAME: Record<AttrKey, string> = {
 };
 export type Attrs = Record<AttrKey, number>;
 
+export interface CompStats { apps: number; tries: number; pts: number; tkl: number; mom: number }
 export interface SeasonStats { apps: number; tries: number; pts: number; tkl: number; yc: number; rc: number; mom: number; mins: number }
 export interface Player {
   id: number; fn: string; ln: string; nat: string; pos: Pos; age: number; a: Attrs; pot: number; real: boolean;
   club: string | null; wage: number; contract: number;
   form: number; fit: number; inj: number; injName: string; susp: number; caps: number;
   st: SeasonStats; car: { apps: number; tries: number; pts: number };
+  cs?: Record<string, CompStats>; // estadísticas por competencia en la temporada
 }
 
 // Puestos en la cancha: 1-15 titulares, 16-23 suplentes
