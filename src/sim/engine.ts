@@ -8,7 +8,8 @@ export interface SideInput { team: string; name: string; short: string; color: s
 export interface PStat { tries: number; conv: number; pens: number; dg: number; pts: number; tkl: number; mt: number; car: number; m: number; lb: number; to: number; pc: number; yc: number; rc: number; mins: number; on: number; off: number; inj: boolean }
 export interface TStat { poss: number; terr: number; tkl: number; mt: number; car: number; m: number; lb: number; to: number; pc: number; scrW: number; scrL: number; loW: number; loL: number; tries: number; conv: number; pens: number; dg: number; yc: number; rc: number; kicks: number }
 export interface MEvent {
-  t: number; kind: string; team: number; x0: number; x1: number; y: number; text: string; big?: boolean; score: [number, number]; pid?: number; dur: number;
+  t: number; kind: string; team: number; x0: number; x1: number; y: number; y0?: number; text: string; big?: boolean; score: [number, number]; pid?: number; dur: number;
+  half: number; sub?: string; who?: number; carry?: number; tackler?: number;
 }
 
 type Phase = 'kickoff' | 'play' | 'scrum' | 'lineout' | 'penalty' | 'conversion' | 'dropout';
@@ -95,7 +96,7 @@ export class Match {
   minute() { return Math.floor(this.t / 60); }
   rerate() { this.s[0].rate(!this.neutral); this.s[1].rate(false); }
   emit(kind: string, team: number, x0: number, x1: number, text: string, dur: number, extra: Partial<MEvent> = {}) {
-    const e: MEvent = { t: this.t, kind, team, x0, x1, y: this.y, text, score: [this.score[0], this.score[1]], dur, ...extra };
+    const e: MEvent = { t: this.t, kind, team, x0, x1, y: this.y, text, score: [this.score[0], this.score[1]], dur, half: this.half, ...extra };
     this.events.push(e); this.out.push(e);
   }
   private out: MEvent[] = [];
@@ -236,11 +237,11 @@ export class Match {
     this.advance(landing + 10 + this.rng.range(0, 10), k); // la pelota cae entre los 22 y los 10 m rivales
     this.y = this.rng.range(15, 55);
     if (regain) {
-      this.emit('kick', k, 50, this.x, `Salida de ${this.nm(kicker)}: ¡${sd.inp.short} recupera la pelota en el aire!`, 1.4);
+      this.emit('kick', k, 50, this.x, `Salida de ${this.nm(kicker)}: ¡${sd.inp.short} recupera la pelota en el aire!`, 1.8, { sub: 'kickoff', who: kicker?.slot, y0: 35 });
       this.phase = 'play'; this.phaseN = 0;
     } else {
       this.poss = 1 - k;
-      this.emit('kick', k, 50, this.x, `Salida de ${this.nm(kicker)}. Recibe ${this.s[1 - k].inp.short}.`, 1.4);
+      this.emit('kick', k, 50, this.x, `Salida de ${this.nm(kicker)}. Recibe ${this.s[1 - k].inp.short}.`, 1.8, { sub: 'kickoff', who: kicker?.slot, y0: 35 });
       this.phase = 'play'; this.phaseN = 0;
     }
     this.addTime(15);
@@ -281,15 +282,16 @@ export class Match {
     if (this.rng.chance(0.0018)) { this.injury(this.rng.chance(0.5) ? A : D, this.rng.chance(0.5) ? a : 1 - a); }
     const r = this.rng.next();
     let acc = 0;
-    const x0 = this.x;
+    const x0 = this.x; const y0 = this.y;
     this.y = clamp(this.y + this.rng.range(-14, 14), 5, 65);
+    const ex = { y0, who: carrier?.slot, tackler: tackler?.slot };
     if (r < (acc += pKnock)) {
-      this.emit('knock', a, x0, x0, `Knock-on de ${this.nm(carrier)}. Scrum para ${D.inp.short}.`, 0.9);
+      this.emit('knock', a, x0, x0, `Knock-on de ${this.nm(carrier)}. Scrum para ${D.inp.short}.`, 1, ex);
       this.addTime(tsec); this.poss = 1 - a; this.phase = 'scrum'; this.dead = true; return;
     }
     if (r < (acc += pTurn)) {
       const jackal = this.pick(D, [5, 6, 7, 1, 12, 11], 'brk'); const js = this.st(jackal?.p); if (js) js.to++; this.ts[1 - a].to++;
-      this.emit('turnover', 1 - a, x0, x0, `¡Pelota robada! ${this.nm(jackal)} gana el ruck para ${D.inp.short}.`, 1);
+      this.emit('turnover', 1 - a, x0, x0, `¡Pelota robada! ${this.nm(jackal)} gana el ruck para ${D.inp.short}.`, 1, { y0, who: jackal?.slot });
       this.addTime(tsec); this.poss = 1 - a; this.phaseN = 0; return;
     }
     if (r < (acc += pPenAtt)) { this.concede(A, a, 'ataque'); this.addTime(tsec); return; }
@@ -305,12 +307,12 @@ export class Match {
           if (bs) bs.m += Math.round(d);
           this.ts[a].m += Math.round(d);
           this.advance(d + 1); this.addTime(tsec + 6);
-          return this.tryScored(a, breaker!, `¡Quiebre de ${this.nm(breaker)}! Rompe la línea y se va al try.`);
+          return this.tryScored(a, breaker!, `¡Quiebre de ${this.nm(breaker)}! Rompe la línea y se va al try.`, x0, 'break', y0);
         }
       }
       if (bs) bs.m += Math.round(gain); this.ts[a].m += Math.round(gain);
       this.advance(gain);
-      this.emit('break', a, x0, this.x, `¡Quiebre! ${this.nm(breaker)} rompe la línea y gana ${Math.round(gain)} metros.`, 1.4, { big: gain > 30 });
+      this.emit('break', a, x0, this.x, `¡Quiebre! ${this.nm(breaker)} rompe la línea y gana ${Math.round(gain)} metros.`, 1.2 + gain / 30, { big: gain > 30, y0, who: breaker?.slot, tackler: tackler?.slot });
       this.addTime(tsec + 4); return;
     }
     // fase normal
@@ -319,10 +321,10 @@ export class Match {
       if (this.rng.chance(pTry)) {
         const sc = this.pick(A, [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13], 'pow');
         this.advance(d + 0.5); this.addTime(tsec);
-        return this.tryScored(a, sc!, `¡Try de ${this.nm(sc)}! Se tira a la línea en la fase ${this.phaseN}.`);
+        return this.tryScored(a, sc!, `¡Try de ${this.nm(sc)}! Se tira a la línea en la fase ${this.phaseN}.`, x0, 'close', y0);
       }
       if (this.rng.chance(0.07)) {
-        this.emit('held', a, x0, x0, `¡Held up! La defensa de ${D.inp.short} no deja apoyar a ${this.nm(carrier)}.`, 1.1, { big: true });
+        this.emit('held', a, x0, x0 + (a === 0 ? d : -d), `¡Held up! La defensa de ${D.inp.short} no deja apoyar a ${this.nm(carrier)}.`, 1.3, { big: true, ...ex });
         this.addTime(tsec); this.poss = 1 - a; this.phase = 'dropout'; this.dead = true; return;
       }
     }
@@ -333,13 +335,13 @@ export class Match {
     if (this.rng.chance(0.06)) { if (tks) { tks.tkl--; tks.mt++; } this.ts[1 - a].mt++; this.ts[1 - a].tkl--; }
     this.advance(gain);
     const verbs = ['carga', 'embiste', 'gana la línea de ventaja', 'avanza', 'choca', 'pica por el medio'];
-    if (this.phaseN % 2 === 1 || gain > 6) this.emit('phase', a, x0, this.x, `Fase ${this.phaseN}: ${this.nm(carrier)} ${this.rng.pick(verbs)}${gain > 5 ? ` y gana ${Math.round(gain)} m` : ''}.`, 0.55);
-    else this.emit('phase', a, x0, this.x, '', 0.45);
+    if (this.phaseN % 2 === 1 || gain > 6) this.emit('phase', a, x0, this.x, `Fase ${this.phaseN}: ${this.nm(carrier)} ${this.rng.pick(verbs)}${gain > 5 ? ` y gana ${Math.round(gain)} m` : ''}.`, 0.9, ex);
+    else this.emit('phase', a, x0, this.x, '', 0.8, ex);
     this.addTime(tsec); this.dead = false;
   }
 
   kickPlay() {
-    const A = this.att, D = this.def, a = this.poss, d = this.dist(), x0 = this.x;
+    const A = this.att, D = this.def, a = this.poss, d = this.dist(), x0 = this.x, y0 = this.y;
     this.ts[a].kicks++;
     const kicker = d > 60 && this.rng.chance(0.45) ? this.pick(A, [8], null) : this.pick(A, [9, 14], 'kck');
     const k = kicker ? kicker.p.a.kck : 60;
@@ -349,8 +351,8 @@ export class Match {
       this.advance(gain);
       const regain = this.rng.chance(0.28 + (A.r.brk - D.r.brk) / 300 + (A.avg([10, 13], 'spd') - D.avg([10, 13, 14], 'spd')) / 300);
       this.y = clamp(this.y + this.rng.range(-10, 10), 8, 62);
-      if (regain) { this.emit('kick', a, x0, this.x, `Box kick de ${this.nm(kicker)} y ${A.inp.short} la recupera en el aire.`, 1.5); this.phaseN = 0; }
-      else { this.poss = 1 - a; this.phaseN = 0; this.emit('kick', a, x0, this.x, `Box kick de ${this.nm(kicker)}. La recibe ${D.inp.short}.`, 1.5); }
+      if (regain) { this.emit('kick', a, x0, this.x, `Box kick de ${this.nm(kicker)} y ${A.inp.short} la recupera en el aire.`, 1.8, { sub: 'box', who: kicker?.slot, y0 }); this.phaseN = 0; }
+      else { this.poss = 1 - a; this.phaseN = 0; this.emit('kick', a, x0, this.x, `Box kick de ${this.nm(kicker)}. La recibe ${D.inp.short}.`, 1.8, { sub: 'box', who: kicker?.slot, y0 }); }
       this.addTime(18); return;
     }
     const toTouch = this.rng.chance(d > 78 ? 0.65 : 0.35);
@@ -360,24 +362,24 @@ export class Match {
     // 50:22
     if (toTouch && x0 !== this.x && d > 50 && d < 80 && this.dist(a) < 22 && this.rng.chance(0.18)) {
       this.y = this.rng.chance(0.5) ? 1 : 69;
-      this.emit('kick', a, x0, this.x, `¡50:22 de ${this.nm(kicker)}! Lineout propio en los 22 rivales.`, 1.6, { big: true });
+      this.emit('kick', a, x0, this.x, `¡50:22 de ${this.nm(kicker)}! Lineout propio en los 22 rivales.`, 2, { big: true, sub: 'touch', who: kicker?.slot, y0 });
       this.phase = 'lineout'; this.dead = true; this.addTime(25); return;
     }
     if (toTouch) {
       this.y = this.rng.chance(0.5) ? 1 : 69;
-      this.emit('kick', a, x0, this.x, `${this.nm(kicker)} patea a touch y gana ${Math.round(Math.abs(this.x - x0))} metros.`, 1.5);
+      this.emit('kick', a, x0, this.x, `${this.nm(kicker)} patea a touch y gana ${Math.round(Math.abs(this.x - x0))} metros.`, 1.9, { sub: 'touch', who: kicker?.slot, y0 });
       this.poss = 1 - a; this.phase = 'lineout'; this.dead = true; this.addTime(25); return;
     }
     this.y = this.rng.range(10, 60);
     this.poss = 1 - a; this.phaseN = 0;
-    this.emit('kick', a, x0, this.x, `Patada larga de ${this.nm(kicker)}. Recibe ${D.inp.short}.`, 1.5);
+    this.emit('kick', a, x0, this.x, `Patada larga de ${this.nm(kicker)}. Recibe ${D.inp.short}.`, 1.9, { sub: 'long', who: kicker?.slot, y0 });
     this.addTime(16);
     // el receptor a veces contraataca de inmediato
     if (this.rng.chance(0.08 + (this.s[1 - a].r.attack - A.r.defense) / 200)) {
       const ct = this.pick(D, [10, 13, 14], 'spd'); const g2 = 15 + this.rng.range(0, 30);
       const cst = this.st(ct?.p); if (cst) { cst.lb++; cst.m += Math.round(g2); } this.ts[1 - a].lb++;
       const xx = this.x; this.advance(Math.min(g2, this.dist(1 - a) - 3), 1 - a);
-      this.emit('break', 1 - a, xx, this.x, `¡Contraataque de ${this.nm(ct)}! Devuelve la patada corriendo.`, 1.4, { big: true });
+      this.emit('break', 1 - a, xx, this.x, `¡Contraataque de ${this.nm(ct)}! Devuelve la patada corriendo.`, 1.2 + g2 / 30, { big: true, who: ct?.slot, y0: this.y });
     }
   }
 
@@ -388,10 +390,10 @@ export class Match {
     this.addTime(10);
     if (ok) {
       this.score[a] += 3; this.ts[a].dg++; const st = this.st(k!); if (st) { st.dg++; st.pts += 3; }
-      this.emit('dropgoal', a, this.x, this.x, `¡DROP de ${k?.ln}! ${A.inp.short} suma tres puntos.`, 1.8, { big: true });
+      this.emit('dropgoal', a, this.x, this.x, `¡DROP de ${k?.ln}! ${A.inp.short} suma tres puntos.`, 2, { big: true, who: 9 });
       this.kickoffBy = 1 - a; this.phase = 'kickoff'; this.dead = true;
     } else {
-      this.emit('dropmiss', a, this.x, this.x, `${k?.ln} intenta el drop... ¡desviado!`, 1.2);
+      this.emit('dropmiss', a, this.x, this.x, `${k?.ln} intenta el drop... ¡desviado!`, 1.6, { who: 9 });
       this.poss = 1 - a; this.phase = 'dropout'; this.dead = true;
     }
   }
@@ -416,7 +418,7 @@ export class Match {
     // try penal: falta cínica en la línea
     if (where === 'defensa' && this.dist(1 - ti) < 4 && this.rng.chance(0.08)) {
       this.score[1 - ti] += 7; this.ts[1 - ti].tries++;
-      this.emit('try', 1 - ti, this.x, this.x, `¡Try penal para ${this.s[1 - ti].inp.short}! El árbitro va directo a los palos.`, 2, { big: true });
+      this.emit('try', 1 - ti, this.x, this.x, `¡Try penal para ${this.s[1 - ti].inp.short}! El árbitro va directo a los palos.`, 2, { big: true, sub: 'pentry' });
       if (off && !card) { side.binned.push({ slot: off.slot, until: this.t + 600, p: off.p }); this.ts[ti].yc++; if (os) os.yc++; this.rerate(); }
       this.kickoffBy = ti; this.phase = 'kickoff';
     }
@@ -441,10 +443,10 @@ export class Match {
       this.addTime(70);
       if (this.rng.chance(p)) {
         this.score[T] += 3; this.ts[T].pens++; const st = this.st(gk?.p); if (st) { st.pens++; st.pts += 3; }
-        this.emit('pengoal', T, this.x, this.x, `${this.nm(gk)} patea a los palos desde ${Math.round(d)} m... ¡adentro! Tres puntos.`, 1.8, { big: true });
+        this.emit('pengoal', T, this.x, this.x, `${this.nm(gk)} patea a los palos desde ${Math.round(d)} m... ¡adentro! Tres puntos.`, 2.6, { big: true, who: gk?.slot });
         this.kickoffBy = 1 - T; this.phase = 'kickoff';
       } else {
-        this.emit('penmiss', T, this.x, this.x, `${this.nm(gk)} patea desde ${Math.round(d)} m... ¡no entra!`, 1.4);
+        this.emit('penmiss', T, this.x, this.x, `${this.nm(gk)} patea desde ${Math.round(d)} m... ¡no entra!`, 2.4, { who: gk?.slot });
         this.poss = 1 - T; this.phase = 'dropout';
       }
       return;
@@ -453,11 +455,11 @@ export class Match {
       this.emit('tap', T, this.x, this.x, `${sd.inp.short} juega rápido el penal con un tap.`, 0.8);
       this.phase = 'play'; this.phaseN = 0; this.addTime(10); this.dead = false; return;
     }
-    const x0 = this.x;
+    const x0 = this.x; const y0 = this.y;
     const gain = Math.min(d - 5, 18 + k / 5 + this.rng.range(-4, 10));
     this.advance(Math.max(0, gain), T);
     this.y = this.rng.chance(0.5) ? 1 : 69;
-    this.emit('kick', T, x0, this.x, `${this.nm(gk)} patea el penal a touch. Lineout ${sd.inp.short} a ${Math.round(this.dist(T))} m del try.`, 1.5);
+    this.emit('kick', T, x0, this.x, `${this.nm(gk)} patea el penal a touch. Lineout ${sd.inp.short} a ${Math.round(this.dist(T))} m del try.`, 2, { sub: 'touch', who: gk?.slot, y0 });
     this.phase = 'lineout'; this.addTime(40);
   }
 
@@ -482,7 +484,7 @@ export class Match {
       if (r < pTry) {
         const hk = A.onField().find(o => o.slot === 1) || this.pick(A, [0, 1, 2, 3, 4, 5, 6, 7], 'pow');
         this.advance(d + 0.5, T); this.addTime(15);
-        return this.tryScored(T, hk!, `Lineout de ${this.nm(jumper)}, se arma el maul... ¡y empuja hasta el try! Apoya ${this.nm(hk)}.`);
+        return this.tryScored(T, hk!, `Lineout de ${this.nm(jumper)}, se arma el maul... ¡y empuja hasta el try! Apoya ${this.nm(hk)}.`, x0, 'maul', this.y);
       }
       if (r < pTry + 0.13) { this.emit('maul', T, x0, x0, `El maul avanza y ${O.inp.short} lo derrumba ilegalmente.`, 1.2); this.addTime(15); this.concede(O, 1 - T, 'defensa'); return; }
       if (r < pTry + 0.2) { this.emit('maul', T, x0, x0, `${O.inp.short} frena el maul y gana la pelota.`, 1.2); this.poss = 1 - T; this.phase = 'scrum'; this.addTime(15); return; }
@@ -521,16 +523,17 @@ export class Match {
     const T = this.poss; const x0 = this.x;
     this.x = T === 0 ? 0 : 100;
     const g = 35 + this.rng.range(0, 15); this.advance(g, T);
-    this.emit('kick', T, x0, this.x, `Salida desde el ingoal de ${this.s[T].inp.short}.`, 1.2);
+    this.emit('kick', T, T === 0 ? 0 : 100, this.x, `Salida desde el ingoal de ${this.s[T].inp.short}.`, 1.8, { sub: 'dropout', y0: 35, who: 9 });
     this.poss = 1 - T; this.phase = 'play'; this.phaseN = 0; this.addTime(30); this.dead = false;
   }
 
-  tryScored(team: number, scorer: { p: Player; slot: number }, text: string) {
+  tryScored(team: number, scorer: { p: Player; slot: number }, text: string, fromX?: number, sub = 'break', fromY?: number) {
     this.score[team] += 5; this.ts[team].tries++;
     const st = this.st(scorer.p); if (st) { st.tries++; st.pts += 5; }
     this.convY = this.rng.range(5, 65);
     this.y = this.convY; this.x = team === 0 ? 100 : 0;
-    this.emit('try', team, this.x, this.x, text, 2.2, { big: true, pid: scorer.p.id });
+    const fx = fromX ?? this.x; const run = Math.abs(this.x - fx);
+    this.emit('try', team, fx, this.x, text, 1.8 + Math.min(2.4, run / 22), { big: true, pid: scorer.p.id, who: scorer.slot, sub, y0: fromY ?? this.y });
     this.phase = 'conversion'; this.poss = team; this.dead = true; this.lastScorer = team;
     this.s[1 - team].pens22 = 0;
   }
@@ -541,8 +544,8 @@ export class Match {
     this.addTime(60);
     if (this.rng.chance(p)) {
       this.score[T] += 2; this.ts[T].conv++; const st = this.st(gk?.p); if (st) { st.conv++; st.pts += 2; }
-      this.emit('conv', T, this.x, this.x, `${this.nm(gk)} convierte${angle > 0.6 ? ' desde la banda' : ''}.`, 1.4);
-    } else this.emit('convmiss', T, this.x, this.x, `${this.nm(gk)} falla la conversión.`, 1.1);
+      this.emit('conv', T, this.x, this.x, `${this.nm(gk)} convierte${angle > 0.6 ? ' desde la banda' : ''}.`, 2.4, { who: gk?.slot });
+    } else this.emit('convmiss', T, this.x, this.x, `${this.nm(gk)} falla la conversión.`, 2.2, { who: gk?.slot });
     this.kickoffBy = 1 - T; this.phase = 'kickoff'; this.dead = true;
   }
 
