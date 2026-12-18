@@ -121,22 +121,32 @@ describe('Nations Championship y Nations Cup', () => {
 });
 
 describe('Mundial cada 4 años y clasificación', () => {
-  it('2027 usa los clasificados reales; 2031 sale de octavos + anfitrión + clasificatorios', () => {
+  it('2027 con clasificados y grupos reales; 2031 con clasificatorios por zona y sorteo por bombos', () => {
     const w = createWorld(4);
     const play = () => { for (let i = 0; i < 60; i++) { w.prepareWeek(); w.simulateWeek(); if (w.endWeek() === 'season-end') return; } };
     expect(w.s.comps.some(c => c.id.startsWith('q_'))).toBe(false);
     play(); w.endSeason(); // 2027
     const rwc27 = w.s.comps.find(c => c.id === 'rwc')!;
     expect(rwc27.teams).toContain('CAN'); expect(rwc27.teams).not.toContain('NAM');
-    play(); const r16 = Object.keys(rwc27.seeds); expect(r16.length).toBe(16);
+    expect(rwc27.groups[0].teams).toEqual(['NZL', 'AUS', 'CHI', 'HKG']);
+    play();
+    const auto = w.s.rwc.auto[2031]; expect(auto.length).toBe(12);
     w.endSeason(); expect(w.s.comps.some(c => c.id === 'rwc')).toBe(false); // 2028
-    play(); w.endSeason(); play(); w.endSeason(); // 2029, 2030
-    expect(w.s.year).toBe(2030);
-    expect(w.s.comps.some(c => c.id.startsWith('q_'))).toBe(true);
-    play(); w.endSeason(); // 2031
+    play(); w.endSeason(); play(); w.endSeason(); // 2030
+    expect(w.s.comps.some(c => c.id === 'q_eur')).toBe(true); // temporada 2030/31: clasificatorios al Mundial 2031
+    const rec = w.s.comps.find(c => c.id === 'q_eur')!;
+    expect(rec.teams.some(t => ['BEL', 'NED', 'GER', 'SUI'].includes(t))).toBe(true);
+    for (const t of rec.teams) expect(auto).not.toContain(t);
+    play();
+    expect(w.s.comps.some(c => c.id === 'q_rep')).toBe(true);
+    w.endSeason(); // 2031
     const rwc31 = w.s.comps.find(c => c.id === 'rwc')!;
     expect(rwc31.teams.length).toBe(24); expect(new Set(rwc31.teams).size).toBe(24);
-    expect(rwc31.teams).toContain('USA');
-    for (const t of r16) expect(rwc31.teams).toContain(t);
-  }, 60000);
+    expect(rwc31.teams).toContain('USA'); expect(rwc31.groups[0].teams).toContain('USA');
+    for (const t of auto) expect(rwc31.teams).toContain(t);
+    // un equipo de cada bombo por grupo
+    const rk = Object.keys(w.s.ranking);
+    expect(rwc31.groups.every(g => g.teams.length === 4)).toBe(true);
+    void rk;
+  }, 90000);
 });

@@ -40,5 +40,6 @@ export interface Fixture {
   id: number; comp: string; round: number; stage: string; week: number; home: string; away: string;
   hs?: number; as?: number; htries?: number; atries?: number; played?: boolean; mom?: number; neutral?: boolean;
   log?: string[];
+  leg?: 1 | 2; // partidos de ida y vuelta (se define por global)
 }
 export interface Standing { team: string; p: number; w: number; d: number; l: number; pf: number; pa: number; tf: number; ta: number; bp: number; pts: number }

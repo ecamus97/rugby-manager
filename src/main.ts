@@ -238,7 +238,7 @@ class App {
     let body = '';
     if (this.compTab === 'table') {
       if (comp.groups.length) body = (def.format.kind === 'cross' ? `<p class="muted small">Cada equipo juega contra los 6 del otro grupo. Después, ${def.format.finals === 'all' ? 'el 1° de cada grupo juega la final, el 2° contra el 2° por el tercer puesto, y así hasta el puesto 11-12' : 'los dos primeros de cada grupo juegan la final'}. Los equipos salen del ranking mundial.</p>` : '') + `<div class="grid g2">${comp.groups.map(g => `<div class="card"><h3>${H.esc(g.name)}</h3>${H.standingsTable(w, w.table(comp, g.name), me, def.format.kind === 'pools' ? 4 : def.format.kind === 'cross' ? 1 : 2)}</div>`).join('')}</div>`;
-      else if (def.format.kind === 'cup') body = '';
+      else if (def.format.kind === 'cup' || (def.format.kind === 'qual' && (comp.regRounds === 0 || comp.id === 'q_po'))) body = '';
       else {
         const f = def.format; const cut = f.kind === 'league' ? (f.playoff === 'top14' || f.playoff === 'qf6' ? 6 : f.playoff === 'qf8' ? 8 : f.playoff === 'sf' ? 4 : 0) : f.kind === 'cross' ? 0 : 0;
         body = `<div class="card">${H.standingsTable(w, w.table(comp), me, cut)}<p class="muted small">Victoria 4 · empate 2 · bonus por 4 tries o perder por 7 o menos.${cut ? ` Clasifican a playoffs los ${cut} primeros.` : ''}</p></div>`;
@@ -247,6 +247,11 @@ class App {
       if (ko.length) {
         const stages = [...new Set(ko.map(f => f.stage))];
         body += `<div class="card" style="margin-top:12px"><h3>Fase final</h3>${stages.map(s => `<div class="muted small" style="margin-top:8px">${H.esc(s)}</div>${ko.filter(f => f.stage === s).map(f => H.fixtureRow(w, f)).join('')}`).join('')}</div>`;
+      }
+      if (def.format.kind === 'qual') {
+        const order = w.qualOrder(comp); const inWc = new Set([...w.s.rwc.direct, ...(w.s.rwc.qualified[comp.year + 1] || [])]);
+        const note = (t: string) => inWc.has(t) ? '<span class="tag gold">Mundial</span>' : (w.s.rwc.path && Object.values(w.s.rwc.path).some(l => l.includes(t))) ? '<span class="tag">Repechaje</span>' : '';
+        if (order && comp.id !== 'q_po') body = `<div class="card" style="margin-top:12px"><h3>Posiciones finales</h3><table class="t">${order.map((t, i) => `<tr><td>${i + 1}</td><td>${H.badge(t, 20)} ${H.esc(TEAM[t].name)}</td><td class="n">${note(t)}</td></tr>`).join('')}</table></div>` + body;
       }
       if (comp.champion) body = `<div class="card" style="margin-bottom:12px;border-color:var(--acc2)"><div class="row">${H.badge(comp.champion, 48)}<div><div class="muted small">Campeón</div><div class="cond" style="font-size:26px;font-weight:800">🏆 ${H.esc(TEAM[comp.champion].name)}</div></div></div></div>` + body;
     } else if (this.compTab === 'fixtures') {
@@ -349,7 +354,7 @@ class App {
           ${w.s.customComps.length ? `<div style="margin-top:10px">${w.s.customComps.map(c => `<div class="spread" style="padding:4px 0"><a href="#" data-a="openComp" data-id="${c.id}">${H.esc(COMP[c.id].name)}</a><span class="muted small">${c.champion ? '🏆 ' + H.esc(TEAM[c.champion].name) : 'en juego'}</span></div>`).join('')}</div>` : ''}</div>
       </div>
       ${Object.entries(groups).map(([g, n]) => `<h3 style="margin-top:18px">${n}</h3><div class="grid g3">${w.s.comps.filter(c => COMP[c.id].region === g).map(c => this.compCard(c)).join('')}</div>`).join('')}
-      <h3 style="margin-top:18px">Calendario internacional</h3><p class="muted small">El Mundial se juega cada 4 años (2027 en Australia, 2031 en Estados Unidos). La temporada anterior a cada Mundial se juegan los clasificatorios regionales y el repechaje; los 16 que llegan a octavos clasifican directo al siguiente. El Nations Championship y la Nations Cup se juegan en los años pares, y The Rugby Championship todos los años menos el del Mundial.</p>
+      <h3 style="margin-top:18px">Calendario internacional</h3><p class="muted small">El Mundial se juega cada 4 años (2027 en Australia, 2031 en Estados Unidos). Los 2 primeros de cada grupo clasifican directo al siguiente Mundial; el resto de los cupos se juega la temporada anterior con el mismo sistema de 2027: Rugby Europe Championship, Pacific Nations Cup, Sudamérica Rugby, Rugby Africa Cup y Asia Rugby Championship, repechajes intercontinentales y Torneo de Repechaje Final. El Nations Championship y la Nations Cup se juegan en los años pares, y The Rugby Championship todos los años menos el del Mundial.</p>
       </div>`;
   }
   compCard(c: CompState): string {

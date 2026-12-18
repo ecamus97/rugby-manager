@@ -5,7 +5,8 @@ export type Format =
   | { kind: 'pools'; pools: number; advance: number } // Champions Cup: grupos + octavos
   | { kind: 'worldcup' }                               // 6 grupos de 4, octavos con mejores terceros
   | { kind: 'cross'; finals: 'all' | 'final' }         // dos grupos que se cruzan (cada uno juega contra todo el otro grupo) + finales
-  | { kind: 'cup' };                                   // eliminación directa (torneos personalizados)
+  | { kind: 'cup' }                                    // eliminación directa (torneos personalizados)
+  | { kind: 'qual'; plan: 'rec' | 'pnc' | 'sud' | 'afr' | 'asia' | 'po' | 'fqt' }; // clasificatorios al Mundial
 
 export interface CompDef {
   id: string; name: string; short: string; region: 'europa' | 'sur' | 'sudamerica' | 'selecciones' | 'custom';
@@ -58,38 +59,50 @@ export const COMPS: CompDef[] = [
     format: { kind: 'cross', finals: 'final' }, weeks: y => y % 2 === 0 ? [0, 1, 2, 17, 18, 19, 20] : null },
   { id: 'rwc', name: 'Rugby World Cup', short: 'RWC', region: 'selecciones', national: true, color: '#b8860b', prize: 10,
     teams: ['RSA', 'IRE', 'FRA', 'NZL', 'ENG', 'ARG', 'SCO', 'AUS', 'FIJ', 'ITA', 'WAL', 'JPN', 'GEO', 'SAM', 'TGA', 'URU', 'CHI', 'ESP', 'POR', 'USA', 'ROU', 'HKG', 'CAN', 'ZIM'],
-    desc: 'Cada 4 años, con 24 selecciones: 6 grupos de 4, pasan los 2 primeros y los 4 mejores terceros a octavos. Los 16 que llegan a octavos clasifican directo al siguiente Mundial.',
+    desc: 'Cada 4 años, con 24 selecciones. Sorteo con 4 bombos según el ranking (el anfitrión va al Grupo A): 6 grupos de 4, pasan los 2 primeros y los 4 mejores terceros a octavos. Los 2 primeros de cada grupo clasifican directo al siguiente Mundial.',
     format: { kind: 'worldcup' }, weeks: y => isRwcYear(y) ? [12, 13, 14, 15, 16, 17, 18] : null },
-  // ---------- clasificatorios al Mundial (la temporada anterior a cada Mundial) ----------
-  { id: 'q_eur', name: 'Clasificatorio europeo', short: 'QEU', region: 'selecciones', national: true, color: '#1f4e8c', prize: 0, teams: [],
-    desc: 'Rugby Europe Championship: los europeos que no clasificaron directo. Los 2 primeros van al Mundial y el 3° al repechaje final.',
-    format: { kind: 'league', legs: 1, playoff: 'none' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [39, 40, 41, 42, 43] : null },
-  { id: 'q_pac', name: 'Clasificatorio Pacífico', short: 'QPA', region: 'selecciones', national: true, color: '#0b7a75', prize: 0, teams: [],
-    desc: 'Pacific Nations Cup: Pacífico y Norteamérica. Los 2 primeros van al Mundial y el 3° al repechaje final.',
-    format: { kind: 'league', legs: 1, playoff: 'none' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [39, 40, 41, 42, 43] : null },
-  { id: 'q_sud', name: 'Clasificatorio sudamericano', short: 'QSU', region: 'selecciones', national: true, color: '#d52b1e', prize: 0, teams: [],
-    desc: 'Sudamérica: el 1° va al Mundial y el 2° al repechaje final.',
-    format: { kind: 'league', legs: 1, playoff: 'none' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [39, 40, 41, 42, 43] : null },
-  { id: 'q_afr', name: 'Clasificatorio África y Asia', short: 'QAF', region: 'selecciones', national: true, color: '#8a5a00', prize: 0, teams: [],
-    desc: 'África y Asia: el 1° va al Mundial y el 2° al repechaje final.',
-    format: { kind: 'league', legs: 2, playoff: 'none' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [38, 39, 40, 41, 42, 43] : null },
-  { id: 'q_rep', name: 'Repechaje final', short: 'REP', region: 'selecciones', national: true, color: '#555555', prize: 0, teams: [],
-    desc: 'Torneo de repechaje final con los que quedaron cerca en cada región: los mejores completan los 24 cupos del Mundial.',
-    format: { kind: 'league', legs: 1, playoff: 'none' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [45, 46, 47, 48, 49] : null },
+  // ---------- clasificatorios al Mundial (la temporada anterior a cada Mundial, mismo sistema que para 2027) ----------
+  { id: 'q_eur', name: 'Rugby Europe Championship', short: 'REC', region: 'selecciones', national: true, color: '#1f4e8c', prize: 0, teams: [],
+    desc: 'Clasificatorio europeo: los 8 mejores europeos sin cupo, en 2 grupos de 4. Los 2 primeros de cada grupo van al Mundial (Europa 1 a 4, ordenados por las semifinales y la final). El ganador del partido por el 5° puesto (Europa 5) va al Torneo de Repechaje Final.',
+    format: { kind: 'qual', plan: 'rec' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [38, 39, 40, 42, 43] : null },
+  { id: 'q_pac', name: 'Pacific Nations Cup', short: 'PNC', region: 'selecciones', national: true, color: '#0b7a75', prize: 0, teams: [],
+    desc: 'Clasificatorio del Pacífico y Norteamérica: 6 selecciones en 2 zonas (islas del Pacífico y Pacífico Norte), semifinales cruzadas, final y partido por el 5° puesto. Las selecciones que ya clasificaron juegan igual; las 3 mejores del resto van al Mundial (Pacífico 1 a 3) y la siguiente (Pacífico 4) juega el repechaje contra Sudamérica 2.',
+    format: { kind: 'qual', plan: 'pnc' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [38, 39, 40, 42, 43] : null },
+  { id: 'q_sud', name: 'Clasificatorio Sudamérica Rugby', short: 'SAR', region: 'selecciones', national: true, color: '#d52b1e', prize: 0, teams: [],
+    desc: 'Los 4 mejores sudamericanos sin cupo: semifinales de ida y vuelta (1 vs 4 y 2 vs 3), final y 3° puesto de ida y vuelta. El campeón va al Mundial (Sudamérica 1), el finalista juega el repechaje contra Pacífico 4 y el ganador del 3° puesto va al Torneo de Repechaje Final.',
+    format: { kind: 'qual', plan: 'sud' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [38, 39, 41, 42] : null },
+  { id: 'q_afr', name: 'Rugby Africa Cup', short: 'RAC', region: 'selecciones', national: true, color: '#8a5a00', prize: 0, teams: [],
+    desc: 'Clasificatorio africano: 8 selecciones en eliminación directa (1 vs 8, 2 vs 7, 3 vs 6, 4 vs 5 según el ranking). El campeón va al Mundial (África 1) y el finalista (África 2) juega el repechaje contra Asia 2.',
+    format: { kind: 'qual', plan: 'afr' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [44, 45, 46] : null },
+  { id: 'q_asi', name: 'Asia Rugby Championship', short: 'ARC', region: 'selecciones', national: true, color: '#b5121b', prize: 0, teams: [],
+    desc: 'Clasificatorio asiático: 4 selecciones, todos contra todos. El primero va al Mundial (Asia 1) y el segundo (Asia 2) juega el repechaje contra África 2.',
+    format: { kind: 'qual', plan: 'asia' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [44, 45, 46] : null },
+  { id: 'q_po', name: 'Repechajes intercontinentales', short: 'RPI', region: 'selecciones', national: true, color: '#555555', prize: 0, teams: [],
+    desc: 'Pacífico 4 vs Sudamérica 2 a ida y vuelta: el ganador va al Mundial y el perdedor al Torneo de Repechaje Final. Asia 2 vs África 2 a un partido: el ganador va al Torneo de Repechaje Final.',
+    format: { kind: 'qual', plan: 'po' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [47, 48] : null },
+  { id: 'q_rep', name: 'Torneo de Repechaje Final', short: 'FQT', region: 'selecciones', national: true, color: '#333333', prize: 0, teams: [],
+    desc: 'Cuadrangular en cancha neutral entre Europa 5, Sudamérica 3, el ganador de Asia/África y el perdedor de Pacífico/Sudamérica. El ganador completa los 24 del Mundial.',
+    format: { kind: 'qual', plan: 'fqt' }, weeks: y => isRwcYear(y + 1) && y + 1 > 2027 ? [49, 50, 51] : null },
   { id: 'sud', name: 'Sudamericano', short: 'SUD', region: 'selecciones', national: true, color: '#d52b1e', prize: 0.3,
     teams: ['CHI', 'URU', 'ARX', 'BRA', 'PAR', 'COL'], format: { kind: 'league', legs: 1, playoff: 'none' }, weeks: () => [6, 7, 8, 9, 10] },
 ];
 /** El Mundial se juega cada 4 años desde 2027 */
 export const isRwcYear = (y: number) => y >= 2027 && (y - 2027) % 4 === 0;
 export const RWC_HOSTS: Record<number, string> = { 2027: 'AUS', 2031: 'USA' };
-/** Clasificatorios: región y cupos directos (el siguiente va al repechaje) */
-export const QUALIFIERS: { id: string; teams: string[]; direct: number }[] = [
-  { id: 'q_eur', teams: ['FRA', 'IRE', 'ENG', 'SCO', 'WAL', 'ITA', 'GEO', 'ESP', 'POR', 'ROU'], direct: 2 },
-  { id: 'q_pac', teams: ['NZL', 'AUS', 'FIJ', 'JPN', 'SAM', 'TGA', 'CAN', 'USA'], direct: 2 },
-  { id: 'q_sud', teams: ['ARG', 'URU', 'CHI', 'BRA', 'PAR', 'COL'], direct: 1 },
-  { id: 'q_afr', teams: ['RSA', 'NAM', 'ZIM', 'HKG'], direct: 1 },
-];
-export const EUROPE = new Set(['FRA', 'IRE', 'ENG', 'SCO', 'WAL', 'ITA', 'GEO', 'ESP', 'POR', 'ROU']);
+/** Zona de World Rugby de cada selección */
+export const REGION: Record<string, 'EUR' | 'PAC' | 'SUD' | 'AFR' | 'ASI'> = {
+  FRA: 'EUR', IRE: 'EUR', ENG: 'EUR', SCO: 'EUR', WAL: 'EUR', ITA: 'EUR', GEO: 'EUR', ESP: 'EUR', POR: 'EUR', ROU: 'EUR', BEL: 'EUR', NED: 'EUR', GER: 'EUR', SUI: 'EUR',
+  NZL: 'PAC', AUS: 'PAC', FIJ: 'PAC', JPN: 'PAC', SAM: 'PAC', TGA: 'PAC', CAN: 'PAC', USA: 'PAC',
+  ARG: 'SUD', URU: 'SUD', CHI: 'SUD', BRA: 'SUD', PAR: 'SUD', COL: 'SUD',
+  RSA: 'AFR', NAM: 'AFR', ZIM: 'AFR', KEN: 'AFR', ALG: 'AFR', UGA: 'AFR', SEN: 'AFR', MAR: 'AFR', CIV: 'AFR',
+  HKG: 'ASI', UAE: 'ASI', KOR: 'ASI', SRI: 'ASI', MAS: 'ASI',
+};
+/** Cupos de cada zona en los clasificatorios (como en 2027) */
+export const QUAL_ZONE: Record<string, 'EUR' | 'PAC' | 'SUD' | 'AFR' | 'ASI'> = { q_eur: 'EUR', q_pac: 'PAC', q_sud: 'SUD', q_afr: 'AFR', q_asi: 'ASI' };
+export const BASE_SLOTS = { EUR: 4, PAC: 3, SUD: 1, AFR: 1, ASI: 1 };
+/** Mundial 2027: grupos reales del sorteo (3 dic 2025) */
+export const RWC2027_POOLS = [['NZL', 'AUS', 'CHI', 'HKG'], ['RSA', 'ITA', 'GEO', 'ROU'], ['ARG', 'FIJ', 'ESP', 'CAN'], ['IRE', 'SCO', 'URU', 'POR'], ['FRA', 'JPN', 'USA', 'SAM'], ['ENG', 'WAL', 'TGA', 'ZIM']];
+export const EUROPE = new Set(Object.keys(REGION).filter(k => REGION[k] === 'EUR'));
 export const COMP: Record<string, CompDef> = Object.fromEntries(COMPS.map(c => [c.id, c]));
 
 export const SEASON_WEEKS = 52;

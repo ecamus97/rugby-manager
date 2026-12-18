@@ -11,11 +11,19 @@ Simulador y manager de rugby con las principales ligas del mundo y los torneos i
 | Sudamérica | Súper Rugby Américas (Selknam, Pampas, Dogos XV, Tarucas, Capibaras, Peñarol, Cobras, Yacaré) |
 | Selecciones | Rugby World Cup (cada 4 años: 2027, 2031…, 24 equipos) con clasificatorios regionales y repechaje, Seis Naciones, The Rugby Championship, Nations Championship y Nations Cup (años pares, armadas con el ranking mundial), Sudamericano |
 
-78 clubes, 29 selecciones (incluida Argentina XV) y unos 3.400 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, fáciles de corregir.
+78 clubes, 43 selecciones (incluida Argentina XV) y unos 3.700 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, fáciles de corregir.
 
 Hay un **ranking mundial** de selecciones que se actualiza con cada test match, con una fórmula parecida a la de World Rugby. Los 12 primeros (6 europeos contra 6 del resto) juegan el Nations Championship: cada uno se enfrenta a los 6 del otro grupo y después hay finales por posición (1° vs 1° por el título, y así hasta el 11-12). Los 12 siguientes juegan la Nations Cup, con el mismo formato pero solo con final.
 
-**Clasificación al Mundial:** para 2027 se usan los 24 clasificados reales. Desde 2031 clasifican directo los 16 que llegan a octavos del Mundial anterior más el anfitrión. La temporada anterior al Mundial se juegan los clasificatorios: Europa (2 cupos), Pacífico y Norteamérica (2), Sudamérica (1) y África y Asia (1). El que sale siguiente en cada región va a un repechaje final que completa los 24. World Rugby todavía no definió el sistema para 2031, así que este se basa en el de 2027.
+**Clasificación al Mundial:** para 2027 se usan los 24 clasificados y los grupos reales del sorteo. Desde 2031 clasifican directo los 2 primeros de cada grupo del Mundial anterior y el anfitrión, y el resto sale del mismo sistema que se usó para 2027, la temporada anterior al Mundial:
+- **Europa (Rugby Europe Championship):** 8 equipos en 2 grupos de 4; los 2 primeros de cada grupo van al Mundial y el 5° va al Torneo de Repechaje Final.
+- **Pacífico (Pacific Nations Cup):** 6 equipos en 2 zonas, semifinales cruzadas y final; las 3 mejores selecciones sin cupo van al Mundial y la 4ª juega el repechaje contra Sudamérica 2.
+- **Sudamérica:** 4 equipos, semifinales, final y 3° puesto de ida y vuelta; el campeón va al Mundial, el 2° al repechaje con el Pacífico y el 3° al Torneo de Repechaje Final.
+- **África (Rugby Africa Cup):** 8 equipos en eliminación directa; el campeón va al Mundial y el finalista juega contra Asia 2.
+- **Asia (Asia Rugby Championship):** 4 equipos todos contra todos; el 1° va al Mundial y el 2° juega contra África 2.
+- **Torneo de Repechaje Final:** cuadrangular entre Europa 5, Sudamérica 3, el ganador de Asia/África y el perdedor de Pacífico/Sudamérica; el ganador completa los 24.
+
+El sorteo del Mundial usa 4 bombos de 6 según el ranking (uno de cada bombo por grupo, el anfitrión en el Grupo A). Para poder clasificar se sumaron 14 selecciones: Bélgica, Países Bajos, Alemania, Suiza, Kenia, Argelia, Uganda, Senegal, Marruecos, Costa de Marfil, Emiratos Árabes Unidos, Corea del Sur, Sri Lanka y Malasia.
 
 ## Modo carrera
 

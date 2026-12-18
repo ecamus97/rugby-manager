@@ -126,6 +126,20 @@ export const TEAMS: TeamDef[] = [
   N('BRA', 'Brasil', '#009c3b', '#ffdf00', 'Estádio do Pacaembu', 40000, 50),
   N('PAR', 'Paraguay', '#d52b1e', '#0038a8', 'Estadio Héroes de Curupayty', 6000, 48),
   N('COL', 'Colombia', '#fcd116', '#003893', 'Estadio de Techo', 9000, 44),
+  N('BEL', 'Bélgica', '#111111', '#fdda24', 'Stade Charles Tondreau', 8000, 54),
+  N('NED', 'Países Bajos', '#f36c21', '#ffffff', 'NRCA Stadium', 7000, 50),
+  N('GER', 'Alemania', '#ffffff', '#111111', 'Fritz-Grunebaum-Sportpark', 5000, 48),
+  N('SUI', 'Suiza', '#d52b1e', '#ffffff', 'Stade Municipal Yverdon', 6600, 45),
+  N('KEN', 'Kenia', '#006600', '#bb0000', 'RFUEA Ground', 10000, 49),
+  N('ALG', 'Argelia', '#006233', '#ffffff', 'Stade du 5 Juillet', 64000, 47),
+  N('UGA', 'Uganda', '#fcdc04', '#111111', 'Mandela National Stadium', 45000, 45),
+  N('SEN', 'Senegal', '#00853f', '#fdef42', 'Stade Iba Mar Diop', 12000, 44),
+  N('MAR', 'Marruecos', '#c1272d', '#006233', 'Stade du COC', 8000, 44),
+  N('CIV', 'Costa de Marfil', '#f77f00', '#009e60', 'Stade Félix Houphouët-Boigny', 33000, 42),
+  N('UAE', 'Emiratos Árabes Unidos', '#ffffff', '#00732f', 'The Sevens Stadium', 15000, 47),
+  N('KOR', 'Corea del Sur', '#c60c30', '#ffffff', 'Namdong Asiad Rugby Field', 5000, 48),
+  N('SRI', 'Sri Lanka', '#8d153a', '#ffbe29', 'Colombo Racecourse', 10000, 43),
+  N('MAS', 'Malasia', '#cc0001', '#010066', 'UPM Stadium', 5000, 41),
   { ...N('ARX', 'Argentina XV', '#74acdf', '#ffffff', 'CASI', 6000, 66), nat: 'ARG' },
 ];
 export const TEAM: Record<string, TeamDef> = Object.fromEntries(TEAMS.map(t => [t.id, t]));
@@ -134,10 +148,13 @@ export const NATION_NAME: Record<string, string> = {
   FRA: 'Francia', ENG: 'Inglaterra', IRE: 'Irlanda', SCO: 'Escocia', WAL: 'Gales', ITA: 'Italia', RSA: 'Sudáfrica', NZL: 'Nueva Zelanda',
   AUS: 'Australia', ARG: 'Argentina', FIJ: 'Fiyi', JPN: 'Japón', GEO: 'Georgia', SAM: 'Samoa', TGA: 'Tonga', URU: 'Uruguay', CHI: 'Chile',
   ESP: 'España', POR: 'Portugal', USA: 'Estados Unidos', ROU: 'Rumania', CAN: 'Canadá', NAM: 'Namibia', HKG: 'Hong Kong', ZIM: 'Zimbabue',
-  BRA: 'Brasil', PAR: 'Paraguay', COL: 'Colombia',
+  BRA: 'Brasil', PAR: 'Paraguay', COL: 'Colombia', BEL: 'Bélgica', NED: 'Países Bajos', GER: 'Alemania', SUI: 'Suiza', KEN: 'Kenia',
+  ALG: 'Argelia', UGA: 'Uganda', SEN: 'Senegal', MAR: 'Marruecos', CIV: 'Costa de Marfil', UAE: 'Emiratos Árabes Unidos', KOR: 'Corea del Sur',
+  SRI: 'Sri Lanka', MAS: 'Malasia',
 };
 export const FLAG: Record<string, string> = {
   FRA: '🇫🇷', ENG: '🏴󠁧󠁢󠁥󠁮󠁧󠁿', IRE: '🇮🇪', SCO: '🏴󠁧󠁢󠁳󠁣󠁴󠁿', WAL: '🏴󠁧󠁢󠁷󠁬󠁳󠁿', ITA: '🇮🇹', RSA: '🇿🇦', NZL: '🇳🇿', AUS: '🇦🇺', ARG: '🇦🇷', FIJ: '🇫🇯', JPN: '🇯🇵',
   GEO: '🇬🇪', SAM: '🇼🇸', TGA: '🇹🇴', URU: '🇺🇾', CHI: '🇨🇱', ESP: '🇪🇸', POR: '🇵🇹', USA: '🇺🇸', ROU: '🇷🇴', CAN: '🇨🇦', NAM: '🇳🇦', HKG: '🇭🇰',
-  ZIM: '🇿🇼', BRA: '🇧🇷', PAR: '🇵🇾', COL: '🇨🇴',
+  ZIM: '🇿🇼', BRA: '🇧🇷', PAR: '🇵🇾', COL: '🇨🇴', BEL: '🇧🇪', NED: '🇳🇱', GER: '🇩🇪', SUI: '🇨🇭', KEN: '🇰🇪', ALG: '🇩🇿', UGA: '🇺🇬',
+  SEN: '🇸🇳', MAR: '🇲🇦', CIV: '🇨🇮', UAE: '🇦🇪', KOR: '🇰🇷', SRI: '🇱🇰', MAS: '🇲🇾',
 };
