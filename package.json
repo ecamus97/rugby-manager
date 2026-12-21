@@ -5,7 +5,8 @@
     "dev": "vite",
     "build": "tsc -p . && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "import-players": "vite-node scripts/importPlayers.ts"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

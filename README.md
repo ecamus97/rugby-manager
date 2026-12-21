@@ -11,7 +11,9 @@ Simulador y manager de rugby con las principales ligas del mundo y los torneos i
 | Sudamérica | Súper Rugby Américas (Selknam, Pampas, Dogos XV, Tarucas, Capibaras, Peñarol, Cobras, Yacaré) |
 | Selecciones | Rugby World Cup (cada 4 años: 2027, 2031…, 24 equipos) con clasificatorios regionales y repechaje, Seis Naciones, The Rugby Championship, Nations Championship y Nations Cup (años pares, armadas con el ranking mundial), Sudamericano |
 
-78 clubes, 43 selecciones (incluida Argentina XV) y unos 3.700 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, fáciles de corregir.
+78 clubes, 43 selecciones (incluida Argentina XV) y unos 3.700 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, con su nivel, potencial y los 9 atributos.
+
+**Editar la base desde una planilla:** descarga la planilla de jugadores reales como CSV (solo la pestaña Jugadores) y corre `npm run import-players ruta/al/archivo.csv`. El script reescribe `src/data/realPlayers.ts` y avisa de filas con códigos o valores que no sirven. Si una fila tiene los 9 atributos se usan tal cual; si no, se generan a partir del nivel. Los cambios se ven en partidas nuevas.
 
 Hay un **ranking mundial** de selecciones que se actualiza con cada test match, con una fórmula parecida a la de World Rugby. Los 12 primeros (6 europeos contra 6 del resto) juegan el Nations Championship: cada uno se enfrenta a los 6 del otro grupo y después hay finales por posición (1° vs 1° por el título, y así hasta el 11-12). Los 12 siguientes juegan la Nations Cup, con el mismo formato pero solo con final.
 

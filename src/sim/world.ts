@@ -7,7 +7,7 @@ import { RNG } from './rng';
 import { makePlayer, ovr, matchOvr, ovrAt, resetSeasonStats, weeklyDevelopment, baseWage, WEIGHTS } from './players';
 import { Match, type SideInput } from './engine';
 import {
-  type Player, type Pos, type Fixture, type Standing, type Tactics, POSITIONS, SLOT_POS, DEFAULT_TACTICS, FORWARDS, type AttrKey,
+  type Player, type Pos, type Fixture, type Standing, type Tactics, POSITIONS, SLOT_POS, DEFAULT_TACTICS, FORWARDS, type AttrKey, ATTRS,
 } from './types';
 
 export const SQUAD_TEMPLATE: Record<Pos, number> = { P: 7, H: 3, L: 5, F: 5, N: 2, SH: 3, FH: 2, C: 4, W: 4, FB: 2 };
@@ -799,12 +799,17 @@ export function createWorld(seed: number, year = 2026): World {
   // jugadores reales
   const seen = new Set<string>();
   for (const line of REAL_PLAYERS_RAW.trim().split('\n')) {
-    const [name, nat, pos, club, by, lv] = line.split('|');
+    const [name, nat, pos, club, by, lv, pot, ...at] = line.split('|');
     if (!name || seen.has(name)) continue; seen.add(name);
     const sp = name.indexOf(' ');
     const p = makePlayer(rng, s.nextPid++, { nat, pos: pos as Pos, ovr: +lv, age: year - +by, club: club && TEAM[club] ? club : null, fn: name.slice(0, sp), ln: name.slice(sp + 1), real: true });
     p.contract = 1 + rng.int(4);
-    if (p.age >= 34) p.pot = +lv;
+    // atributos editados a mano en la base: se usan tal cual
+    const nums = at.map(Number);
+    if (nums.length >= 9 && nums.slice(0, 9).every(n => n >= 1 && n <= 99)) ATTRS.forEach((k, i) => (p.a[k] = nums[i]));
+    if (pot && +pot > 0) p.pot = Math.max(+pot, ovr(p));
+    else if (p.age >= 34) p.pot = ovr(p);
+    p.wage = baseWage(p);
     s.players.push(p);
   }
   // completar planteles de clubes
