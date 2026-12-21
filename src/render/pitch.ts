@@ -191,7 +191,7 @@ export class Pitch {
         if (pod != null) chain = [pod];
       } else if (play === 'line') {
         const wide = Math.abs(lay[A][c].y - y0);
-        chain = [9, 11, 12, 13, 14].filter(i => on(i) && side(i) === cSide && Math.abs(lay[A][i].y - y0) < wide)
+        chain = [9, 11, 12, 13].filter(i => on(i) && side(i) === cSide && Math.abs(lay[A][i].y - y0) < wide)
           .sort((a, b) => Math.abs(lay[A][a].y - y0) - Math.abs(lay[A][b].y - y0))
           .filter((i, n) => i === 9 || n === 0 || Math.random() < 0.7);
       } else if (play === 'skip' || play === 'crash' || play === 'switch') {
@@ -204,12 +204,14 @@ export class Pitch {
       }
       // tiempos: el medio scrum saca a los 0.08 y cada pase toma 0.1
       let f = 0.08; let from: Pt = ruck;
+      // el que recibe tiene que estar a la par o detrás del que pasa (no hay pase adelante)
+      const behind = (p: Pt): Pt => ((p.x - from.x) * dA > -0.6 ? { x: from.x - dA * (0.6 + Math.random() * 0.8), y: p.y } : p);
       const seen = new Map<number, number>();
       for (let n = 0; n < chain.length; n++) {
         const i = chain[n]; skipSet.add(`${A}:${i}`);
         const k2 = (seen.get(i) || 0); seen.set(i, k2 + 1);
         // en el rulo el apertura vuelve a recibir por afuera de su compañero
-        const at: Pt = k2 > 0 ? { x: lay[A][chain[n - 1]].x + dA * 0.5, y: lay[A][chain[n - 1]].y + cSide * 4 } : recv(i);
+        const at: Pt = behind(k2 > 0 ? { x: lay[A][chain[n - 1]].x, y: lay[A][chain[n - 1]].y + cSide * 4 } : recv(i));
         if (k2 === 0) go(A, i, Math.max(0.06, f - 0.04), { x: at.x - dA * 1.5, y: at.y });
         go(A, i, f + 0.08, at);
         fly(f, f + 0.08, from, at, 0.5); hold(f + 0.08, f + 0.1, A, i);
@@ -218,9 +220,10 @@ export class Pitch {
         if (chain.indexOf(i, n + 1) < 0) go(A, i, Math.min(0.95, f + 0.18), { x: at.x + dA * 2.5, y: at.y + cSide * 1.5 });
       }
       let cp: Pt;
-      if (play === 'switch') cp = { x: from.x + dA * 0.5, y: from.y + cSide * 1 };   // corta hacia adentro y se cruza con el apertura
+      if (play === 'switch') cp = { x: from.x - dA * 0.5, y: from.y + cSide * 1 };   // corta hacia adentro y se cruza con el apertura
       else if (play === 'crash') cp = { x: lay[A][c].x + dA * 3, y: lay[A][c].y };    // entra recto y fuerte
       else cp = recv(c, play === 'skip' ? 0.8 : 1.5);
+      cp = behind(cp);
       go(A, c, Math.max(0.08, f - 0.05), { x: cp.x - dA * (play === 'switch' ? 0 : 2), y: play === 'switch' ? cp.y + cSide * 6 : cp.y });
       go(A, c, f + 0.08, cp);
       fly(f, f + 0.08, from, cp, play === 'skip' ? 1.4 : 0.5);
@@ -326,7 +329,8 @@ export class Pitch {
     } else if (k === 'kick') {
       const sub = e.sub || 'long';
       const kickoff = sub === 'kickoff', dropout = sub === 'dropout';
-      const from: Pt = kickoff ? { x: 50, y: 35 } : dropout ? { x: e.x0 + dir * 2, y: 35 } : sub === 'box' ? { x: e.x0 - dir * 1.5, y: y0 } : { x: e.x0 - dir * 9, y: y0 };
+      const pen = !!e.pen;
+      const from: Pt = kickoff ? { x: 50, y: 35 } : dropout ? { x: e.x0 + dir * 2, y: 35 } : pen ? { x: e.x0, y: clampY(y0) } : sub === 'box' ? { x: e.x0 - dir * 1.5, y: y0 } : { x: e.x0 - dir * 9, y: y0 };
       const land: Pt = { x: e.x1, y: sub === 'touch' ? (y1 < 35 ? -0.5 : 70.5) : y1 };
       const kicker = kickoff ? who : dropout ? 9 : sub === 'box' ? 8 : who;
       if (kickoff) {
@@ -335,6 +339,11 @@ export class Pitch {
         go(att, kicker, 0.12, { x: 50 - dir * 1, y: 35 });
       } else if (dropout) {
         go(att, kicker, 0.12, from);
+      } else if (pen) {
+        // el pateador va a la marca; su equipo detrás de la pelota y el rival a 10 m
+        go(att, kicker, 0.12, { x: from.x - dir * 1.2, y: from.y + 0.4 });
+        for (let i = 0; i < 15; i++) if (i !== kicker) { const p = cur(att, i); go(att, i, 0.15, { x: dir === 1 ? Math.min(p.x, from.x - 1) : Math.max(p.x, from.x + 1), y: p.y }); }
+        for (let i = 0; i < 15; i++) { const p = cur(1 - att, i); const lim = from.x + dir * 10; go(1 - att, i, 0.15, { x: dir === 1 ? Math.max(p.x, lim) : Math.min(p.x, lim), y: p.y }); }
       } else {
         go(att, kicker, 0.12, from);
       }
@@ -354,8 +363,9 @@ export class Pitch {
         if (i === receivers[0]) { go(1 - att, i, lf, { x: land.x, y: clampY(land.y) }); go(1 - att, i, 1, { x: land.x - dir * 1, y: clampY(land.y) }); continue; }
         go(1 - att, i, 1, recvLay[1 - att][i]);
       }
-      if (!kickoff) hold(0, 0.1, att, 8);
-      if (!kickoff && kicker !== 8) fly(0.1, kf, shPos, from, 0.6);
+      if (pen) rest(0, from);
+      else if (!kickoff) hold(0, 0.1, att, 8);
+      if (!kickoff && !pen && kicker !== 8) fly(0.1, kf, shPos, from, 0.6);
       else if (kickoff) rest(0, from);
       fly(kf, lf, from, land, sub === 'box' ? 20 : sub === 'touch' ? 9 : 14);
       if (sub === 'touch') rest(lf, land); else hold(lf, 1, 1 - att, receivers[0]);

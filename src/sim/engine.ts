@@ -10,6 +10,7 @@ export interface TStat { poss: number; terr: number; tkl: number; mt: number; ca
 export interface MEvent {
   t: number; kind: string; team: number; x0: number; x1: number; y: number; y0?: number; text: string; big?: boolean; score: [number, number]; pid?: number; dur: number;
   half: number; sub?: string; who?: number; carry?: number; tackler?: number;
+  pen?: boolean; // la patada sale de la marca del penal
   play?: string; // tipo de jugada en las fases: pod, pick, tip, line, skip, loop, crash, switch, blind, snipe
   cards?: { y: [number, number][]; r: number[] }[]; // por equipo: amarillas [puesto, minutos que faltan] y rojas
 }
@@ -483,12 +484,15 @@ export class Match {
     const range = 30 + (k - 60) * 0.55 + (tac === 'posts' ? 6 : tac === 'corner' ? -6 : 0);
     const diff = this.score[T] - this.score[1 - T];
     const late = this.t > 4200;
-    let choice: 'posts' | 'touch' | 'tap' = d <= range ? 'posts' : 'touch';
+    let choice: 'posts' | 'touch' | 'tap' | 'scrum' = d <= range ? 'posts' : 'touch';
     if (choice === 'posts' && tac === 'corner' && d < 28 && this.rng.chance(0.55)) choice = 'touch';
     if (choice === 'posts' && late && diff < -3 && diff >= -7 && d < 25 && this.rng.chance(0.6)) choice = 'touch';
     if (choice === 'posts' && late && diff < -7) choice = 'touch';
     if (d < 6 && sd.inp.tactics.style === 'forwards' && this.rng.chance(0.35)) choice = 'tap';
-    this.y = this.rng.range(8, 62);
+    // con un scrum dominante, cerca del try a veces se pide scrum en la marca
+    if (choice !== 'posts' && d < 15 && sd.r.scrum - this.s[1 - T].r.scrum > 3 && this.rng.chance(0.3)) choice = 'scrum';
+    // todo se ejecuta en la marca del penal (donde fue la falta)
+    this.y = clamp(this.y, 5, 65);
     if (choice === 'posts') {
       const angle = Math.abs(this.y - 35) / 35;
       const p = clamp(0.94 - Math.max(0, d - 12) * 0.013 - angle * 0.14 + (k - 78) / 140, 0.2, 0.97);
@@ -503,6 +507,10 @@ export class Match {
       }
       return;
     }
+    if (choice === 'scrum') {
+      this.emit('info', T, this.x, this.x, `${sd.inp.short} elige scrum en la marca del penal.`, 0.8);
+      this.y = clamp(this.y, 15, 55); this.phase = 'scrum'; this.addTime(30); return;
+    }
     if (choice === 'tap') {
       this.emit('tap', T, this.x, this.x, `${sd.inp.short} juega rápido el penal con un tap.`, 0.8);
       this.phase = 'play'; this.phaseN = 0; this.addTime(10); this.dead = false; return;
@@ -511,7 +519,7 @@ export class Match {
     const gain = Math.min(d - 5, 18 + k / 5 + this.rng.range(-4, 10));
     this.advance(Math.max(0, gain), T);
     this.y = this.rng.chance(0.5) ? 1 : 69;
-    this.emit('kick', T, x0, this.x, `${this.nm(gk)} patea el penal a touch. Lineout ${sd.inp.short} a ${Math.round(this.dist(T))} m del try.`, 2, { sub: 'touch', who: gk?.slot, y0 });
+    this.emit('kick', T, x0, this.x, `${this.nm(gk)} patea el penal a touch. Lineout ${sd.inp.short} a ${Math.round(this.dist(T))} m del try.`, 2, { sub: 'touch', who: gk?.slot, y0, pen: true });
     this.phase = 'lineout'; this.addTime(40);
   }
 
