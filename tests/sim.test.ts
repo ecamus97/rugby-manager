@@ -27,7 +27,7 @@ describe('mundo', () => {
   });
   it('una temporada completa corona campeones en todas las competencias', () => {
     playSeason(w);
-    for (const c of w.s.comps) { expect(c.champion, COMP[c.id].name).toBeTruthy(); expect(c.fixtures.every(f => f.played)).toBe(true); }
+    for (const c of w.s.comps) { if (c.id !== 'arusa_rep') expect(c.champion, COMP[c.id].name).toBeTruthy(); expect(c.fixtures.every(f => f.played)).toBe(true); }
     w.endSeason();
     expect(w.s.year).toBe(2027);
     expect(w.s.comps.some(c => c.id === 'rwc')).toBe(true);

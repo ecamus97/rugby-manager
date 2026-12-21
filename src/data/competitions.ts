@@ -58,6 +58,9 @@ export const COMPS: CompDef[] = [
     teams: ['calu', 'cabr', 'cgau', 'clag', 'ctro', 'cgab', 'cgeo', 'cloc', 'cnew', 'ctab'],
     desc: 'Segunda división de Chile: 10 clubes a dos ruedas y final entre los dos primeros. El campeón asciende al Top 10.',
     format: { kind: 'league', legs: 2, playoff: 'final' }, weeks: () => [...range(0, 8), ...range(36, 45)] },
+  { id: 'arusa_rep', name: 'Repechaje Top 10', short: 'REP', region: 'sudamerica', national: false, color: '#8a1c1c', prize: 0, teams: [],
+    desc: 'El 9° del Top 10 ARUSA recibe al finalista de la Segunda Nacional. El ganador juega el Top 10 la próxima temporada.',
+    format: { kind: 'qual', plan: 'po' }, weeks: () => [47] },
   // ---------- selecciones ----------
   { id: 'sixn', name: 'Seis Naciones', short: '6N', region: 'selecciones', national: true, color: '#0a2240', prize: 6,
     teams: ['FRA', 'IRE', 'ENG', 'SCO', 'WAL', 'ITA'], format: { kind: 'league', legs: 1, playoff: 'none' }, weeks: () => [31, 32, 34, 35, 37] },

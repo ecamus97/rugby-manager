@@ -214,6 +214,7 @@ export class World {
   }
   prepareWeek() {
     this.qualSteps();
+    this.arusaRepechage();
     for (const c of this.s.comps) this.ensureStage(c);
     // convocatorias de las selecciones que juegan esta semana
     this.s.callups = {};
@@ -442,7 +443,7 @@ export class World {
     const def = COMP[c.id];
     const fin = c.fixtures.find(f => f.stage === 'Final' && f.played);
     if (def.format.kind === 'qual') {
-      if (c.id === 'q_po') return;
+      if (c.id === 'q_po' || c.id === 'arusa_rep') return;
       const o = this.qualOrder(c); if (!o) return;
       c.champion = o[0]; c.runnerUp = o[1] || null;
     } else if (fin) { c.champion = fin.hs! > fin.as! ? fin.home : fin.away; c.runnerUp = fin.hs! > fin.as! ? fin.away : fin.home; }
@@ -666,6 +667,17 @@ export class World {
       this.news(`🌍 Torneo de Repechaje Final del Mundial ${y}: ${list.map(t => TEAM[t].name).join(', ')}. Solo el ganador va al Mundial.`, 'info');
     }
   }
+  /** Repechaje del Top 10 ARUSA: el 9° contra el finalista de la Segunda Nacional */
+  arusaRepechage() {
+    const def = COMP['arusa_rep']; if (this.s.week !== def.weeks(this.s.year)![0] || this.s.comps.some(c => c.id === 'arusa_rep')) return;
+    const t10 = this.s.comps.find(c => c.id === 'arusa'), s2 = this.s.comps.find(c => c.id === 'arusa2');
+    if (!t10 || !s2 || !s2.runnerUp) return;
+    const ninth = this.table(t10).map(x => x.team)[8]; if (!ninth) return;
+    const c = this.blankComp(def, this.s.year, [ninth, s2.runnerUp], def.weeks(this.s.year)!);
+    this.addFix(c, 'Repechaje', 1, this.s.week, ninth, s2.runnerUp);
+    this.s.comps.push(c);
+    this.news(`Repechaje del Top 10: ${TEAM[ninth].name} (9° del Top 10) recibe a ${TEAM[s2.runnerUp].name} (finalista de la Segunda Nacional).`, 'info', ninth);
+  }
   finalizeRwc(y: number) {
     const list = [...new Set(this.s.rwc.direct)];
     const fqt = this.s.comps.find(c => c.id === 'q_rep');
@@ -705,7 +717,7 @@ export class World {
       else if (def.id === 'nc') c = this.makeComp(def, year, ncTeams, [{ name: 'Grupo Norte', teams: eu }, { name: 'Grupo Sur', teams: rest }]);
       else if (def.id === 'ncup') c = this.makeComp(def, year, next, [{ name: 'Grupo A', teams: ga }, { name: 'Grupo B', teams: gb }]);
       else if (def.id === 'rwc') { const ts = this.rwcTeams(year); c = isRwcYear(year) ? this.makeComp(def, year, ts, this.rwcDraw(ts, year)) : null; }
-      else if (def.id === 'q_po' || def.id === 'q_rep') c = null; // se arman cuando terminan los clasificatorios regionales
+      else if (def.id === 'q_po' || def.id === 'q_rep' || def.id === 'arusa_rep') c = null; // se arman cuando terminan los clasificatorios regionales
       else if (def.id.startsWith('q_')) c = this.makeQualifier(def, year);
       else c = this.makeComp(def, year);
       if (c) this.s.comps.push(c);
@@ -721,6 +733,16 @@ export class World {
       this.s.leagueTeams['arusa'] = t10.teams.filter(t => t !== down).concat(up);
       this.s.leagueTeams['arusa2'] = s2.teams.filter(t => t !== up).concat(down);
       this.news(`⬆️ ${TEAM[up].name} asciende al Top 10 ARUSA y ⬇️ ${TEAM[down].name} desciende a la Segunda Nacional.`, 'info', up);
+      // repechaje: si gana el de la Segunda, cambia lugar con el 9° del Top 10
+      const rep = this.s.comps.find(c => c.id === 'arusa_rep')?.fixtures[0];
+      if (rep?.played) {
+        const top = rep.home, low = rep.away; const win = rep.hs! > rep.as! ? rep.home : rep.away;
+        if (win === low) {
+          this.s.leagueTeams['arusa'] = this.s.leagueTeams['arusa'].filter(t => t !== top).concat(low);
+          this.s.leagueTeams['arusa2'] = this.s.leagueTeams['arusa2'].filter(t => t !== low).concat(top);
+          this.news(`⬆️ ${TEAM[low].name} gana el repechaje y sube al Top 10; ⬇️ ${TEAM[top].name} baja a la Segunda Nacional.`, 'info', low);
+        } else this.news(`${TEAM[top].name} gana el repechaje y se mantiene en el Top 10.`, 'info', top);
+      }
     }
     // envejecer, retirar, contratos y juveniles
     const retired: Player[] = [];

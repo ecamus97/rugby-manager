@@ -9,7 +9,7 @@ Simulador y manager de rugby con las principales ligas del mundo y los torneos i
 | Europa | Top 14 (con barrage), Gallagher Premiership, United Rugby Championship, Investec Champions Cup (grupos + octavos) |
 | Hemisferio sur y Japón | Super Rugby Pacific, Currie Cup, Japan Rugby League One |
 | Sudamérica | Súper Rugby Américas (Selknam, Pampas, Dogos XV, Tarucas, Capibaras, Peñarol, Cobras, Yacaré) |
-| Amateur (planteles ficticios) | Top 14 de la URBA (Argentina), Top 10 ARUSA y Segunda Nacional (Chile), con ascenso y descenso entre las dos divisiones chilenas |
+| Amateur (planteles ficticios) | Top 14 de la URBA (Argentina), Top 10 ARUSA y Segunda Nacional (Chile), con ascenso y descenso entre las dos divisiones chilenas (el último baja directo y el 9° juega un repechaje con el finalista de la Segunda) |
 | Selecciones | Rugby World Cup (cada 4 años: 2027, 2031…, 24 equipos) con clasificatorios regionales y repechaje, Seis Naciones, The Rugby Championship, Nations Championship y Nations Cup (años pares, armadas con el ranking mundial), Sudamericano |
 
 112 clubes, 43 selecciones (incluida Argentina XV) y unos 3.700 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, con su nivel, potencial y los 9 atributos.

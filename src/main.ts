@@ -261,7 +261,7 @@ class App {
       if (def.format.kind === 'qual') {
         const order = w.qualOrder(comp); const inWc = new Set([...w.s.rwc.direct, ...(w.s.rwc.qualified[comp.year + 1] || [])]);
         const note = (t: string) => inWc.has(t) ? '<span class="tag gold">Mundial</span>' : (w.s.rwc.path && Object.values(w.s.rwc.path).some(l => l.includes(t))) ? '<span class="tag">Repechaje</span>' : '';
-        if (order && comp.id !== 'q_po') body = `<div class="card" style="margin-top:12px"><h3>Posiciones finales</h3><table class="t">${order.map((t, i) => `<tr><td>${i + 1}</td><td>${H.badge(t, 20)} ${H.esc(TEAM[t].name)}</td><td class="n">${note(t)}</td></tr>`).join('')}</table></div>` + body;
+        if (order && comp.id !== 'q_po' && comp.id !== 'arusa_rep') body = `<div class="card" style="margin-top:12px"><h3>Posiciones finales</h3><table class="t">${order.map((t, i) => `<tr><td>${i + 1}</td><td>${H.badge(t, 20)} ${H.esc(TEAM[t].name)}</td><td class="n">${note(t)}</td></tr>`).join('')}</table></div>` + body;
       }
       if (comp.champion) body = `<div class="card" style="margin-bottom:12px;border-color:var(--acc2)"><div class="row">${H.badge(comp.champion, 48)}<div><div class="muted small">Campeón</div><div class="cond" style="font-size:26px;font-weight:800">🏆 ${H.esc(TEAM[comp.champion].name)}</div></div></div></div>` + body;
     } else if (this.compTab === 'fixtures') {
