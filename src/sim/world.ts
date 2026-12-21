@@ -113,12 +113,17 @@ export class World {
   autoLineup(pool: Player[]): Player[] {
     const used = new Set<number>(); const out: (Player | null)[] = new Array(23).fill(null);
     const order = [9, 8, 1, 0, 2, 3, 4, 7, 5, 6, 11, 12, 14, 10, 13, 15, 16, 17, 18, 19, 20, 21, 22];
+    // cada puesto se llena primero con jugadores de esa posición; solo si no hay, con alguien que la cubra
+    const ALT: Partial<Record<Pos, Pos[]>> = { N: ['F'], F: ['N'], W: ['FB'], FB: ['W', 'FH'], C: ['W'], FH: ['C'] };
     for (const slot of order) {
       const pos = SLOT_POS[slot];
       let best: Player | null = null, bv = -1e9;
+      const natural = pool.some(p => !used.has(p.id) && p.pos === pos);
       for (const p of pool) {
         if (used.has(p.id)) continue;
+        if (natural && p.pos !== pos) continue;
         let v = matchOvr(p, pos);
+        if (!natural && p.pos !== pos && !(ALT[pos] || []).includes(p.pos)) v -= 10;
         if (slot >= 15 && slot === 19 && (p.pos === 'N' || p.pos === 'F')) v += 2;
         if (slot === 21 && p.pos === 'FH') v += 4;
         if (v > bv) { bv = v; best = p; }

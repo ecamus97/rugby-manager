@@ -16,7 +16,7 @@ export const INFRA_DESC: Record<Infra, string> = {
 };
 export interface Sponsor { name: string; base: number; winBonus: number; objBonus: number; years: number; desc: string }
 export interface Objective { text: string; comp: string; kind: 'pos' | 'stage'; target: number; met?: boolean }
-export interface Offer { pid: number; from: string; fee: number; week: number }
+export interface Offer { pid: number; from: string; fee: number; week: number; max?: number; countered?: boolean }
 export interface Training { intensity: 'low' | 'normal' | 'high'; focus: 'general' | 'attack' | 'defense' | 'setpiece' | 'fitness' | 'kicking' }
 export interface FinanceLine { year: number; week: number; income: number; expense: number; detail: Record<string, number> }
 export interface CareerState {
@@ -136,7 +136,9 @@ export function careerWeek(w: World) {
   }
   // gastos
   detail['Sueldos'] = -wageBill(w, c.team) / 52;
-  detail['Mantención y staff'] = -(club.infra.stadium + club.infra.training + club.infra.academy + club.infra.medical) * 0.018;
+  // los clubes chicos (amateur) gastan mucho menos en mantención y staff que los profesionales
+  const size = Math.min(1, Math.max(0.05, Math.pow((TEAM[c.team].rep - 35) / 40, 2)));
+  detail['Mantención y staff'] = -(club.infra.stadium + club.infra.training + club.infra.academy + club.infra.medical) * 0.018 * size;
   let inc = 0, exp = 0;
   for (const k in detail) { if (detail[k] >= 0) inc += detail[k]; else exp -= detail[k]; c.season[k] = (c.season[k] || 0) + detail[k]; }
   club.cash = r2(club.cash + inc - exp);
@@ -233,6 +235,10 @@ export function tryBuy(w: World, pid: number, fee: number, wage: number, years: 
   }
   const demand = wageDemand(w, p);
   if (wage < demand) return { ok: false, msg: `${fullName(p)} quiere al menos ${demand} mil €/año.` };
+  // un jugador muy superior al nivel del club no quiere ir (o pide bastante más)
+  const gap = ovr(p) - w.teamStrength(c.team);
+  if (gap > 16) return { ok: false, msg: `${fullName(p)} no quiere ir: el nivel de ${TEAM[c.team].name} está muy por debajo del suyo.` };
+  if (gap > 8) { const need = Math.round(demand * (1 + (gap - 8) * 0.12)); if (wage < need) return { ok: false, msg: `${fullName(p)} duda por el nivel del club: para convencerlo pide al menos ${need} mil €/año.` }; }
   if (p.club) { const seller = w.s.clubs[p.club]; if (seller) seller.cash = r2(seller.cash + fee); }
   club.cash = r2(club.cash - fee);
   const from = p.club ? TEAM[p.club].name : 'agente libre';
@@ -251,6 +257,19 @@ export function acceptOffer(w: World, o: Offer) {
   c.offers = c.offers.filter(x => x !== o); if (club.lineup) club.lineup = null;
   w.invalidate();
   w.news(`💸 Vendiste a ${fullName(p)} a ${TEAM[o.from].name} por ${o.fee.toFixed(2)} M€.`, 'transfer', c.team);
+}
+/** Contraoferta a una oferta recibida: el club comprador acepta, mejora su oferta o se retira */
+export function counterOffer(w: World, o: Offer, price: number): string {
+  const c = career(w); const p = w.p(o.pid); if (!p || p.club !== c.team) return 'Ese jugador ya no está.';
+  if (o.countered) return 'Ya hiciste una contraoferta por este jugador.';
+  o.max = o.max ?? r2(Math.min(value(p) * 1.6, o.fee * (1.08 + w.rng.next() * 0.3)));
+  o.countered = true;
+  if (price <= o.fee) { acceptOffer(w, o); return `Vendido por ${o.fee.toFixed(2)} M€.`; }
+  if (price <= o.max) { o.fee = r2(price); acceptOffer(w, o); return `${TEAM[o.from].name} aceptó: vendiste a ${fullName(p)} por ${o.fee.toFixed(2)} M€.`; }
+  if (price <= o.max * 1.2) { o.fee = o.max; return `${TEAM[o.from].name} no llega a eso, pero sube su oferta a ${o.fee.toFixed(2)} M€. Puedes aceptarla o rechazarla.`; }
+  c.offers = c.offers.filter(x => x !== o);
+  w.news(`${TEAM[o.from].name} se retiró de la negociación por ${fullName(p)}.`, 'transfer', c.team);
+  return `${TEAM[o.from].name} considera excesivo el precio y se retira.`;
 }
 export function releasePlayer(w: World, pid: number): string {
   const c = career(w); const p = w.p(pid); const club = w.s.clubs[c.team];

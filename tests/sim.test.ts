@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createWorld, World } from '../src/sim/world';
 import { newCareer, careerWeek, careerSeasonEnd, newSeasonCareer, tryBuy, career, marketSearch, askingFee, wageDemand } from '../src/sim/career';
 import { Match } from '../src/sim/engine';
+import { ovr } from '../src/sim/players';
 import { TEAM } from '../src/data/teams';
 import { COMP } from '../src/data/competitions';
 
@@ -70,7 +71,7 @@ describe('carrera', () => {
     const w = createWorld(5); newCareer(w, 'sel', 'Test');
     const c = career(w); c.sponsor = c.sponsorOffers[0];
     const cash0 = w.s.clubs.sel.cash;
-    const fa = marketSearch(w, { free: true })[0];
+    const fa = marketSearch(w, { free: true }).find(p => ovr(p) <= w.teamStrength('sel') + 5)!;
     const r = tryBuy(w, fa.id, 0, wageDemand(w, fa), 2);
     expect(r.ok).toBe(true); expect(fa.club).toBe('sel');
     playSeason(w, true);

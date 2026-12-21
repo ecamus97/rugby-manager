@@ -8,7 +8,7 @@ import { POS_NAME, POSITIONS, ATTRS, ATTR_NAME, SLOT_POS, SLOT_NAME, type Player
 import {
   newCareer, career, newSeasonCareer, careerWeek, careerSeasonEnd, trainMul, trainFocus, leagueOf, wageBill, SALARY_CAP,
   tryBuy, acceptOffer, releasePlayer, renew, renewCost, askingFee, wageDemand, marketSearch, myFixtures, startUpgrade, upgradeCost,
-  INFRA_NAME, INFRA_DESC, TRAIN_FOCUS, canTrade, isMine, mySide, type Infra, type CareerState,
+  INFRA_NAME, INFRA_DESC, TRAIN_FOCUS, canTrade, isMine, mySide, counterOffer, type Infra, type CareerState,
 } from './sim/career';
 import { Pitch } from './render/pitch';
 import { NINFRA_NAME, NINFRA_DESC, NPROGRAMS, newNation, nationNewSeason, nationUpgradeCost, nationStartUpgrade, grantCost, giveGrant, fedScale, nationBoost, type NInfra, type NProgram } from './sim/nation';
@@ -38,6 +38,24 @@ const TACTIC_OPTS: { k: keyof Tactics; n: string; o: [string, string][] }[] = [
   { k: 'tempo', n: 'Ritmo', o: [['slow', 'Lento'], ['normal', 'Normal'], ['fast', 'Rápido']] },
   { k: 'bench', n: 'Uso de la banca', o: [['early', 'Temprano'], ['normal', 'Normal'], ['late', 'Tarde']] },
 ];
+
+/** Pone a un jugador en un puesto de los 23: entre titulares se intercambian; si entra alguien de afuera,
+ *  el titular que sale pasa a la banca (al puesto de su posición) y el suplente de ese puesto queda afuera. */
+function placeInLineup(w: World, lu: number[], slot: number, pid: number): number[] {
+  const res = lu.slice(); const prev = res[slot]; const from = res.indexOf(pid);
+  if (prev === pid) return res;
+  if (from >= 0) { res[from] = prev; res[slot] = pid; return res; } // ya estaba en los 23: se intercambian
+  res[slot] = pid;
+  if (slot < 15 && prev != null) {
+    // el titular que sale va a la banca, al puesto de su posición (o el más parecido)
+    const p = w.pmap.get(prev); const fwd = (x: Pos) => ['P', 'H', 'L', 'F', 'N'].includes(x);
+    const bench = [15, 16, 17, 18, 19, 20, 21, 22];
+    const alt: Partial<Record<Pos, Pos>> = { N: 'F', W: 'C', FB: 'FH' };
+    const target = p ? (bench.find(b => SLOT_POS[b] === p.pos) ?? bench.find(b => SLOT_POS[b] === alt[p.pos]) ?? bench.find(b => fwd(SLOT_POS[b]) === fwd(p.pos))) : undefined;
+    if (target != null) res[target] = prev;
+  }
+  return res;
+}
 
 class App {
   w: World | null = null;
@@ -227,7 +245,16 @@ class App {
     });
     return head + `<div class="card"><div class="spread"><h3>Los 23 del próximo partido</h3><div class="btns"><span class="muted small">${club.lineup ? 'Alineación manual' : 'Automática (los mejores disponibles)'}</span><button class="btn sm" data-a="autoLineup">Automática</button></div></div>
       ${rows.slice(0, 15).join('')}<div class="muted small" style="margin:10px 0 4px">Banca</div>${rows.slice(15).join('')}
-      <p class="muted small">Los lesionados, suspendidos y convocados a su selección no aparecen. Si eliges a alguien que ya está en otro puesto, se intercambian.</p></div>`;
+      <p class="muted small">Si pones a un titular en otro puesto del XV, se intercambian. Si sacas a un titular por alguien de afuera, el titular pasa a la banca (a su puesto) y el suplente de ese puesto queda fuera de la nómina.</p></div>
+      ${this.outsideList(sq, lu)}`;
+  }
+  /** Los que quedan fuera de los 23, para comparar al armar la alineación */
+  outsideList(sq: Player[], lu: Player[]): string {
+    const w = this.w!; const ids = new Set(lu.map(p => p.id));
+    const out = sq.filter(p => !ids.has(p.id)).sort((a, b) => POSITIONS.indexOf(a.pos) - POSITIONS.indexOf(b.pos) || ovr(b) - ovr(a));
+    return `<div class="card" style="margin-top:12px"><h3>Fuera de la nómina (${out.length})</h3>
+      <table class="t"><tr><th>Jugador</th><th>Puesto</th><th class="n">Edad</th><th class="n">Nivel</th><th class="n">Forma</th><th class="n">Físico</th><th>Estado</th></tr>
+      ${out.map(p => `<tr class="click" data-a="player" data-id="${p.id}"><td>${H.esc(fullName(p))}</td><td>${p.pos}</td><td class="n">${p.age}</td><td class="n">${H.ovrTag(ovr(p))}</td><td class="n">${p.form > 2 ? '▲' : p.form < -2 ? '▼' : '•'}</td><td class="n">${Math.round(p.fit)}%</td><td>${w.available(p) ? '<span class="muted small">Disponible</span>' : H.statusTags(w, p)}</td></tr>`).join('')}</table></div>`;
   }
   tacticsTab(): string {
     const w = this.w!; const c = career(w); const t = w.s.clubs[c.team].tactics;
@@ -303,7 +330,7 @@ class App {
   marketTab(): string {
     const w = this.w!; const c = career(w); const f = this.market;
     const res = marketSearch(w, { pos: f.pos, maxFee: f.maxFee ? +f.maxFee : undefined, free: f.free, text: f.text, minOvr: f.minOvr ? +f.minOvr : undefined });
-    const offers = c.offers.map(o => { const p = w.p(o.pid); return `<div class="spread card" style="padding:10px;margin-bottom:6px"><div>${H.badge(o.from, 24)} <b>${H.esc(TEAM[o.from].name)}</b> ofrece <b>${H.money(o.fee)}</b> por <a href="#" data-a="player" data-id="${p.id}">${H.esc(fullName(p))}</a> (valor ${value(p).toFixed(2)})</div><div class="btns"><button class="btn sm pri" data-a="acceptOffer" data-id="${o.pid}">Aceptar</button><button class="btn sm" data-a="rejectOffer" data-id="${o.pid}">Rechazar</button></div></div>`; }).join('');
+    const offers = c.offers.map((o, i) => { const p = w.p(o.pid); return `<div class="spread card" style="padding:10px;margin-bottom:6px"><div>${H.badge(o.from, 24)} <b>${H.esc(TEAM[o.from].name)}</b> ofrece <b>${H.money(o.fee)}</b> por <a href="#" data-a="player" data-id="${p.id}">${H.esc(fullName(p))}</a> (valor ${value(p).toFixed(2)})</div><div class="btns"><button class="btn sm pri" data-a="acceptOffer" data-id="${i}">Aceptar</button>${o.countered ? '' : `<button class="btn sm" data-a="counterForm" data-id="${i}">Contraoferta</button>`}<button class="btn sm" data-a="rejectOffer" data-id="${i}">Rechazar</button></div></div>`; }).join('');
     const shortlist = c.shortlist.map(id => w.pmap.get(id)).filter((p): p is Player => !!p && p.club !== c.team);
     return `${offers ? `<h3>Ofertas recibidas</h3>${offers}` : ''}
       <div class="card"><div class="spread"><h3>Buscar jugadores</h3><span class="tag ${canTrade(w) ? 'green' : 'red'}">${canTrade(w) ? 'Libro de pases abierto' : 'Libro cerrado: solo agentes libres'}</span></div>
@@ -392,10 +419,11 @@ class App {
           <span>${cur ? H.ovrTag(matchOvr(cur, pos)) : ''}</span></div>`;
       });
       const out = w.nationPool(n.id).filter(p => !w.available(p, true) && ovr(p) >= 65).sort((a, b) => ovr(b) - ovr(a)).slice(0, 12);
+      const outsideNat = this.outsideList(w.nationPool(n.id).filter(p => ovr(p) >= Math.min(...lu.map(ovr)) - 6), lu);
       return `<div class="grid g2"><div class="card"><div class="spread"><h3>Convocatoria: los 23</h3><div class="btns"><span class="muted small">${w.s.clubs[n.id].lineup ? 'Elegida por ti' : 'Automática'}</span><button class="btn sm" data-a="nautoLineup">Automática</button></div></div>
           ${rows.slice(0, 15).join('')}<div class="muted small" style="margin:10px 0 4px">Banca</div>${rows.slice(15).join('')}</div>
         <div class="card"><h3>Cómo funciona</h3><p class="muted small">Puedes elegir a cualquier jugador elegible que no esté lesionado ni suspendido, juegue donde juegue. Los convocados no juegan por su club la semana del test match. Si alguien se lesiona, su lugar lo ocupa el mejor disponible.</p>
-          <h3 style="margin-top:12px">No disponibles</h3>${out.map(p => `<div class="small">${H.esc(fullName(p))} · ${p.pos} · ${H.ovrTag(ovr(p))} ${H.statusTags(w, p)}</div>`).join('') || '<p class="muted small">Todos los elegibles están disponibles.</p>'}</div></div>`;
+          <h3 style="margin-top:12px">No disponibles</h3>${out.map(p => `<div class="small">${H.esc(fullName(p))} · ${p.pos} · ${H.ovrTag(ovr(p))} ${H.statusTags(w, p)}</div>`).join('') || '<p class="muted small">Todos los elegibles están disponibles.</p>'}</div></div>${outsideNat}`;
     }
     if (sec === 'ntactics') {
       const tac = w.s.clubs[n.id].tactics;
@@ -768,8 +796,15 @@ class App {
       }
       case 'renew': renew(w!, +id, +(el.dataset.y || 2)); this.save(); this.playerModal(+id); this.render(); return;
       case 'release': { const msg = releasePlayer(w!, +id); if (msg) this.toast(msg, true); else { this.closeModal(); this.save(); this.render(); } return; }
-      case 'acceptOffer': { const c = career(w!); const o = c.offers.find(x => x.pid === +id); if (o) acceptOffer(w!, o); this.save(); this.render(); return; }
-      case 'rejectOffer': { const c = career(w!); c.offers = c.offers.filter(x => x.pid !== +id); this.render(); return; }
+      case 'acceptOffer': { const c = career(w!); const o = c.offers[+id]; if (o) acceptOffer(w!, o); this.save(); this.render(); return; }
+      case 'rejectOffer': { const c = career(w!); const o = c.offers[+id]; c.offers = c.offers.filter(x => x !== o); this.save(); this.render(); return; }
+      case 'counterForm': { const c = career(w!); const o = c.offers[+id]; if (!o) return; const p = w!.p(o.pid);
+        this.modal(`<h2>Contraoferta por ${H.esc(fullName(p))}</h2><p class="muted">${H.esc(TEAM[o.from].name)} ofrece ${H.money(o.fee)}. Su valor de mercado es ${H.money(value(p))}. Puedes pedir más, pero si te pasas mucho se retiran. Solo hay una contraoferta por oferta.</p>
+          <div class="row" style="gap:10px"><label>Pides (M€) <input id="counterV" type="number" step="0.05" min="0" value="${(o.fee * 1.2).toFixed(2)}" style="width:110px"/></label></div>
+          <div class="btns" style="margin-top:12px"><button class="btn pri" data-a="counterOk" data-id="${id}">Enviar contraoferta</button><button class="btn" data-a="closeModal">Cancelar</button></div>`); return; }
+      case 'counterOk': { const c = career(w!); const o = c.offers[+id]; if (!o) return; const v = +(document.getElementById('counterV') as HTMLInputElement).value;
+        if (!(v > 0)) { this.toast('Ingresa un monto válido', true); return; }
+        const msg = counterOffer(w!, o, v); this.closeModal(); this.toast(msg); this.save(); this.render(); return; }
       case 'searchMarket': this.render(); return;
       case 'sponsor': { const c = career(w!); c.sponsor = { ...c.sponsorOffers[+id] }; w!.news(`Firmaste con ${c.sponsor.name} como sponsor principal.`, 'good', c.team); this.save(); this.render(); return; }
       case 'upgrade': { const msg = startUpgrade(w!, id as Infra); if (msg) this.toast(msg, true); else this.save(); this.render(); return; }
@@ -835,16 +870,12 @@ class App {
     if (a === 'nslot' && w) {
       const n = career(w).nation!; const club = w.s.clubs[n.id];
       const lu = w.nationPicked(n.id).map(p => p.id);
-      const slot = +el.dataset.id!; const pid = +el.value;
-      const other = lu.indexOf(pid); if (other >= 0) lu[other] = lu[slot];
-      lu[slot] = pid; club.lineup = lu; w.invalidate(); this.save(); this.render(); return;
+      club.lineup = placeInLineup(w, lu, +el.dataset.id!, +el.value); w.invalidate(); this.save(); this.render(); return;
     }
     if (a === 'slot' && w) {
       const c = career(w); const club = w.s.clubs[c.team];
       const lu = w.clubLineup(c.team).map(p => p.id);
-      const slot = +el.dataset.id!; const pid = +el.value;
-      const other = lu.indexOf(pid); if (other >= 0) lu[other] = lu[slot];
-      lu[slot] = pid; club.lineup = lu; this.render();
+      club.lineup = placeInLineup(w, lu, +el.dataset.id!, +el.value); w.invalidate(); this.save(); this.render();
     } else if (a === 'mf') {
       const k = el.dataset.k as keyof App['market'];
       (this.market as any)[k] = el.type === 'checkbox' ? el.checked : el.value;
