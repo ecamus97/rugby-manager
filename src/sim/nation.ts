@@ -65,7 +65,8 @@ function graduates(w: World, n: NationCareer) {
   const names: string[] = [];
   for (let i = 0; i < count; i++) {
     const pos: Pos = rng.pick(POSITIONS);
-    const club = clubs.length ? rng.pick(clubs) : null;
+    // se reparten entre los clubes del país: va al que tiene el plantel más corto (empates al azar)
+    const club = clubs.length ? clubs.map(id => ({ id, n: w.s.players.filter(p => p.club === id).length + rng.next() * 0.5 })).sort((a, b) => a.n - b.n)[0].id : null;
     const p = makePlayer(rng, w.s.nextPid++, { nat: n.id, pos, ovr: 46 + lvl * 2.5 + rng.range(-3, 4) + (u20 ? 1.5 : 0), age: 18 + rng.int(2), club });
     p.pot = Math.min(95, Math.max(ovr(p) + 8, Math.round(66 + lvl * 4 + rng.range(0, 10) + (u20 ? 3 : 0))));
     p.contract = club ? 3 : 0;
