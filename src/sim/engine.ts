@@ -11,6 +11,7 @@ export interface MEvent {
   t: number; kind: string; team: number; x0: number; x1: number; y: number; y0?: number; text: string; big?: boolean; score: [number, number]; pid?: number; dur: number;
   half: number; sub?: string; who?: number; carry?: number; tackler?: number;
   pen?: boolean;
+  regain?: boolean; // en un box kick o up and under, el equipo que pateó recupera la pelota
   nums?: number[][]; // número de camiseta en cada puesto, por equipo // la patada sale de la marca del penal
   play?: string; // tipo de jugada en las fases: pod, pick, tip, line, skip, loop, crash, switch, blind, snipe
   cards?: { y: [number, number][]; r: number[] }[]; // por equipo: amarillas [puesto, minutos que faltan] y rojas
@@ -304,11 +305,17 @@ export class Match {
     // ¿drop?
     if (d > 18 && d < 40 && this.t > 3600 && this.score[1 - a] - this.score[a] >= 0 && this.score[1 - a] - this.score[a] <= 3 && this.rng.chance(0.09)) return this.dropGoal();
     // ¿patear?
-    let kp = d > 72 ? 0.5 : d > 50 ? 0.18 : d > 22 ? 0.05 : 0.015;
+    // se patea sobre todo saliendo desde atrás (propias 22 o antes de los 10 m de la mitad);
+    // en la mitad de la cancha solo a veces un up and under; dentro de las 22 rivales no se patea
+    let kp = d > 78 ? 0.55 : d > 60 ? 0.3 : d > 40 ? 0.04 : 0;
     kp *= tac.kicking === 'high' ? 1.4 : tac.kicking === 'low' ? 0.6 : 1;
-    if (this.phaseN > 9) kp *= 1.3;
-    if (lateBehind && this.t > 4300) kp *= 0.3;
+    if (this.phaseN > 9 && d > 40) kp *= 1.3;
     if (this.phaseN === 0 && d > 72) kp *= 1.3;
+    // el que va perdiendo quiere la pelota para ir a buscar el try
+    const deficit = this.score[1 - a] - this.score[a];
+    if (deficit > 0 && this.t > 4200) kp *= d > 78 ? 0.3 : 0.08;
+    else if (deficit > 7 && this.t > 3000) kp *= 0.5;
+    void lateBehind;
     if (this.rng.chance(kp)) return this.kickPlay();
 
     this.phaseN++;
@@ -431,7 +438,22 @@ export class Match {
   kickPlay() {
     const A = this.att, D = this.def, a = this.poss, d = this.dist(), x0 = this.x, y0 = this.y;
     this.ts[a].kicks++;
-    const kicker = d > 60 && this.rng.chance(0.45) ? this.pick(A, [8], null) : this.pick(A, [9, 14], 'kck');
+    // en la mitad de la cancha: up and under (patada alta para disputarla en el aire)
+    if (d <= 60) {
+      const kk = this.pick(A, [9, 14, 8], 'kck');
+      const gain = Math.min(14 + this.rng.range(0, 10), d - 8);
+      this.advance(gain);
+      this.y = clamp(this.y + this.rng.range(-8, 8), 8, 62);
+      const regain = this.rng.chance(0.3 + (A.r.brk - D.r.brk) / 300 + (A.avg([10, 13, 5, 6], 'spd') - D.avg([10, 13, 14], 'spd')) / 300);
+      const ex = { sub: 'bomb', who: kk?.slot, y0, regain };
+      if (regain) { this.emit('kick', a, x0, this.x, `Up and under de ${this.nm(kk)} y ${A.inp.short} la recupera en el aire.`, 2, ex); this.phaseN = 0; }
+      else if (this.rng.chance(0.12)) {
+        this.emit('kick', a, x0, this.x, `Up and under de ${this.nm(kk)}: ${D.inp.short} no la puede controlar y hay knock-on. Scrum para ${A.inp.short}.`, 2, ex);
+        this.phase = 'scrum'; this.dead = true; this.phaseN = 0;
+      } else { this.poss = 1 - a; this.phaseN = 0; this.emit('kick', a, x0, this.x, `Up and under de ${this.nm(kk)}. ${D.inp.short} la asegura bajo presión.`, 2, ex); }
+      this.addTime(18); return;
+    }
+    const kicker = this.rng.chance(d > 78 ? 0.35 : 0.45) ? this.pick(A, [8], null) : this.pick(A, [9, 14], 'kck');
     const k = kicker ? kicker.p.a.kck : 60;
     const box = kicker?.slot === 8;
     if (box) {
@@ -439,7 +461,7 @@ export class Match {
       this.advance(gain);
       const regain = this.rng.chance(0.28 + (A.r.brk - D.r.brk) / 300 + (A.avg([10, 13], 'spd') - D.avg([10, 13, 14], 'spd')) / 300);
       this.y = clamp(this.y + this.rng.range(-10, 10), 8, 62);
-      if (regain) { this.emit('kick', a, x0, this.x, `Box kick de ${this.nm(kicker)} y ${A.inp.short} la recupera en el aire.`, 1.8, { sub: 'box', who: kicker?.slot, y0 }); this.phaseN = 0; }
+      if (regain) { this.emit('kick', a, x0, this.x, `Box kick de ${this.nm(kicker)} y ${A.inp.short} la recupera en el aire.`, 1.8, { sub: 'box', who: kicker?.slot, y0, regain: true }); this.phaseN = 0; }
       else { this.poss = 1 - a; this.phaseN = 0; this.emit('kick', a, x0, this.x, `Box kick de ${this.nm(kicker)}. La recibe ${D.inp.short}.`, 1.8, { sub: 'box', who: kicker?.slot, y0 }); }
       this.addTime(18); return;
     }

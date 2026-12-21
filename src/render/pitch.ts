@@ -374,7 +374,7 @@ export class Pitch {
       const sub = e.sub || 'long';
       const kickoff = sub === 'kickoff', dropout = sub === 'dropout';
       const pen = !!e.pen;
-      const from: Pt = kickoff ? { x: 50, y: 35 } : dropout ? { x: e.x0 + dir * 2, y: 35 } : pen ? { x: e.x0, y: clampY(y0) } : sub === 'box' ? { x: e.x0 - dir * 1.5, y: y0 } : { x: e.x0 - dir * 9, y: y0 };
+      const from: Pt = kickoff ? { x: 50, y: 35 } : dropout ? { x: e.x0 + dir * 2, y: 35 } : pen ? { x: e.x0, y: clampY(y0) } : sub === 'box' ? { x: e.x0 - dir * 1.5, y: y0 } : sub === 'bomb' && who === 8 ? { x: e.x0 - dir * 1.5, y: y0 } : { x: e.x0 - dir * (sub === 'bomb' ? 7 : 9), y: y0 };
       const land: Pt = { x: e.x1, y: sub === 'touch' ? (y1 < 35 ? -0.5 : 70.5) : y1 };
       const kicker = kickoff ? who : dropout ? 9 : sub === 'box' ? 8 : who;
       if (kickoff) {
@@ -404,15 +404,22 @@ export class Pitch {
       const receivers = nearest(1 - att, land, 3);
       const recvLay = this.openLayout(1 - att, land.x - dir * 4, clampY(land.y));
       for (let i = 0; i < 15; i++) {
-        if (i === receivers[0]) { go(1 - att, i, lf, { x: land.x, y: clampY(land.y) }); go(1 - att, i, 1, { x: land.x - dir * 1, y: clampY(land.y) }); continue; }
+        if (i === receivers[0]) { go(1 - att, i, lf, { x: land.x + dir * (e.regain ? 0.8 : 0), y: clampY(land.y) }); go(1 - att, i, 1, { x: land.x - dir * 1, y: clampY(land.y) }); continue; }
         go(1 - att, i, 1, recvLay[1 - att][i]);
+      }
+      // box kick o up and under: los perseguidores saltan a disputarla; si la recuperan, la agarra el primero que llega
+      let catcher = -1;
+      if (sub === 'box' || sub === 'bomb') {
+        const ch = nearest(att, land, 2, [kicker]);
+        ch.forEach((i, j) => go(att, i, lf, { x: land.x - dir * (0.6 + j * 1.5), y: clampY(land.y + (j ? 1.5 : -0.5)) }));
+        if (e.regain && ch.length) catcher = ch[0];
       }
       if (pen) rest(0, from);
       else if (!kickoff) hold(0, 0.1, att, 8);
       if (!kickoff && !pen && kicker !== 8) fly(0.1, kf, shPos, from, 0.6);
       else if (kickoff) rest(0, from);
-      fly(kf, lf, from, land, sub === 'box' ? 20 : sub === 'touch' ? 9 : 14);
-      if (sub === 'touch') rest(lf, land); else hold(lf, 1, 1 - att, receivers[0]);
+      fly(kf, lf, from, land, sub === 'box' ? 20 : sub === 'bomb' ? 26 : sub === 'touch' ? 9 : 14);
+      if (sub === 'touch') rest(lf, land); else if (catcher >= 0) hold(lf, 1, att, catcher); else hold(lf, 1, 1 - att, receivers[0]);
     } else if (k === 'lineout' || k === 'maul') {
       const touch = y1 < 35 ? 0 : 70; const sgn = touch === 0 ? 1 : -1;
       const x0 = e.x0;
