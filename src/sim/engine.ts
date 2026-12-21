@@ -10,12 +10,26 @@ export interface TStat { poss: number; terr: number; tkl: number; mt: number; ca
 export interface MEvent {
   t: number; kind: string; team: number; x0: number; x1: number; y: number; y0?: number; text: string; big?: boolean; score: [number, number]; pid?: number; dur: number;
   half: number; sub?: string; who?: number; carry?: number; tackler?: number;
+  play?: string; // tipo de jugada en las fases: pod, pick, tip, line, skip, loop, crash, switch, blind, snipe
+  cards?: { y: [number, number][]; r: number[] }[]; // por equipo: amarillas [puesto, minutos que faltan] y rojas
 }
+
+/** Dónde se para cada puesto respecto del ruck (en metros hacia el lado abierto). Lo usan el motor y la cancha. */
+export const LANE: number[] = [5, 7.5, 10, -5, -8, -0.8, 0.8, -1.6, 1.2, 9, -14, 15, 21, 28, 12];
+export const openSide = (by: number) => (by < 35 ? 1 : -1);
+export const laneY = (slot: number, by: number) => by + openSide(by) * LANE[slot];
 
 type Phase = 'kickoff' | 'play' | 'scrum' | 'lineout' | 'penalty' | 'conversion' | 'dropout';
 const HALF = 2400, FULL = 4800;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const BACK_SLOTS = [8, 9, 10, 11, 12, 13, 14];
+
+const PLAY_DUR: Record<string, number> = { pick: 0.8, snipe: 0.85, pod: 0.9, tip: 1.05, line: 1.2, skip: 1.15, loop: 1.4, crash: 1.1, switch: 1.25, blind: 1.05 };
+const PLAY_TEXT: Record<string, string> = {
+  pick: '{c} levanta del ruck y entra (pick and go)', tip: 'pase corto entre forwards y carga {c}', loop: 'rulo (loop) de {fh} y la recibe {c}',
+  skip: 'pase saltado para {c}', crash: '{c} entra fuerte al choque (crash ball)', switch: 'cruce entre {fh} y {c}', blind: 'se juega por el lado ciego para {c}',
+  line: 'la pelota recorre la línea hasta {c}', snipe: 'el medio scrum {c} pica desde el ruck',
+};
 
 class Side {
   inp: SideInput; field: (Player | null)[] = []; bench: Player[] = []; used = new Set<number>();
@@ -96,7 +110,8 @@ export class Match {
   minute() { return Math.floor(this.t / 60); }
   rerate() { this.s[0].rate(!this.neutral); this.s[1].rate(false); }
   emit(kind: string, team: number, x0: number, x1: number, text: string, dur: number, extra: Partial<MEvent> = {}) {
-    const e: MEvent = { t: this.t, kind, team, x0, x1, y: this.y, text, score: [this.score[0], this.score[1]], dur, half: this.half, ...extra };
+    const cards = this.s.map(sd => ({ y: sd.binned.map(b => [b.slot, Math.max(1, Math.ceil((b.until - this.t) / 60))] as [number, number]), r: [...sd.red] }));
+    const e: MEvent = { t: this.t, kind, team, x0, x1, y: this.y, text, score: [this.score[0], this.score[1]], dur, half: this.half, cards, ...extra };
     this.events.push(e); this.out.push(e);
   }
   private out: MEvent[] = [];
@@ -122,7 +137,7 @@ export class Match {
     // vuelve el que estaba en el sinbin
     for (const sd of this.s) {
       const back = sd.binned.filter(b => b.until <= this.t);
-      if (back.length) { sd.binned = sd.binned.filter(b => b.until > this.t); for (const b of back) this.emit('info', this.s.indexOf(sd), this.x, this.x, `${b.p.ln} vuelve a la cancha tras cumplir la amarilla.`, 0.6); }
+      if (back.length) { sd.binned = sd.binned.filter(b => b.until > this.t); for (const b of back) this.emit('info', this.s.indexOf(sd), this.x, this.x, `${b.p.ln} vuelve a la cancha tras cumplir los 10 minutos de amarilla.`, 0.6); this.rerate(); }
     }
     if (Math.floor(before / 600) !== Math.floor(this.t / 600)) { this.subs(); this.rerate(); }
   }
@@ -283,8 +298,10 @@ export class Match {
     const r = this.rng.next();
     let acc = 0;
     const x0 = this.x; const y0 = this.y;
-    this.y = clamp(this.y + this.rng.range(-14, 14), 5, 65);
-    const ex = { y0, who: carrier?.slot, tackler: tackler?.slot };
+    const play = this.choosePlay(carrier?.slot ?? 0);
+    this.y = this.playY(play, carrier?.slot ?? 0, y0);
+    const ex = { y0, who: carrier?.slot, tackler: tackler?.slot, play };
+    const pdur = PLAY_DUR[play] ?? 0.9;
     if (r < (acc += pKnock)) {
       this.emit('knock', a, x0, x0, `Knock-on de ${this.nm(carrier)}. Scrum para ${D.inp.short}.`, 1, ex);
       this.addTime(tsec); this.poss = 1 - a; this.phase = 'scrum'; this.dead = true; return;
@@ -298,6 +315,8 @@ export class Match {
     if (r < (acc += pPenDef)) { this.concede(D, 1 - a, 'defensa'); this.addTime(tsec); return; }
     if (r < (acc += pBreak)) {
       const breaker = this.pick(A, [9, 10, 11, 12, 13, 14, 7, 8], 'spd');
+      const bplay = this.choosePlay(breaker?.slot ?? 13); ex.play = bplay;
+      this.y = clamp(this.playY(bplay, breaker?.slot ?? 13, y0) + this.rng.range(-12, 12), 4, 66);
       const bs = this.st(breaker?.p); if (bs) bs.lb++; this.ts[a].lb++;
       let gain = 12 + this.rng.range(0, 44) + diff * 3;
       if (gain >= d) {
@@ -307,12 +326,12 @@ export class Match {
           if (bs) bs.m += Math.round(d);
           this.ts[a].m += Math.round(d);
           this.advance(d + 1); this.addTime(tsec + 6);
-          return this.tryScored(a, breaker!, `¡Quiebre de ${this.nm(breaker)}! Rompe la línea y se va al try.`, x0, 'break', y0);
+          return this.tryScored(a, breaker!, `¡Quiebre de ${this.nm(breaker)}! Rompe la línea y se va al try.`, x0, 'break', y0, bplay);
         }
       }
       if (bs) bs.m += Math.round(gain); this.ts[a].m += Math.round(gain);
       this.advance(gain);
-      this.emit('break', a, x0, this.x, `¡Quiebre! ${this.nm(breaker)} rompe la línea y gana ${Math.round(gain)} metros.`, 1.2 + gain / 30, { big: gain > 30, y0, who: breaker?.slot, tackler: tackler?.slot });
+      this.emit('break', a, x0, this.x, `¡Quiebre! ${this.nm(breaker)} rompe la línea y gana ${Math.round(gain)} metros.`, 1.2 + gain / 30 + (PLAY_DUR[bplay] ?? 1) - 0.9, { big: gain > 30, y0, who: breaker?.slot, tackler: tackler?.slot, play: bplay });
       this.addTime(tsec + 4); return;
     }
     // fase normal
@@ -321,6 +340,7 @@ export class Match {
       if (this.rng.chance(pTry)) {
         const sc = this.pick(A, [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13], 'pow');
         this.advance(d + 0.5); this.addTime(tsec);
+        this.y = clamp(y0 + this.rng.range(-4, 4), 4, 66);
         return this.tryScored(a, sc!, `¡Try de ${this.nm(sc)}! Se tira a la línea en la fase ${this.phaseN}.`, x0, 'close', y0);
       }
       if (this.rng.chance(0.07)) {
@@ -335,9 +355,41 @@ export class Match {
     if (this.rng.chance(0.06)) { if (tks) { tks.tkl--; tks.mt++; } this.ts[1 - a].mt++; this.ts[1 - a].tkl--; }
     this.advance(gain);
     const verbs = ['carga', 'embiste', 'gana la línea de ventaja', 'avanza', 'choca', 'pica por el medio'];
-    if (this.phaseN % 2 === 1 || gain > 6) this.emit('phase', a, x0, this.x, `Fase ${this.phaseN}: ${this.nm(carrier)} ${this.rng.pick(verbs)}${gain > 5 ? ` y gana ${Math.round(gain)} m` : ''}.`, 0.9, ex);
-    else this.emit('phase', a, x0, this.x, '', 0.8, ex);
+    const how = PLAY_TEXT[play]; const fh = A.onField().find(o => o.slot === 9);
+    const desc = how && this.rng.chance(0.6) ? how.replace('{c}', this.nm(carrier)).replace('{fh}', this.nm(fh || null)) : `${this.nm(carrier)} ${this.rng.pick(verbs)}`;
+    if (this.phaseN % 2 === 1 || gain > 6 || (how && play !== 'pod')) this.emit('phase', a, x0, this.x, `Fase ${this.phaseN}: ${desc}${gain > 5 ? ` y gana ${Math.round(gain)} m` : ''}.`, pdur, ex);
+    else this.emit('phase', a, x0, this.x, '', pdur, ex);
     this.addTime(tsec); this.dead = false;
+  }
+
+  /** Qué jugada se arma para que el carrier reciba la pelota */
+  choosePlay(slot: number): string {
+    const r = this.rng;
+    if (slot <= 4) return r.chance(0.3) ? 'tip' : 'pod';
+    if (slot <= 7) return r.chance(0.55) ? 'pick' : r.chance(0.5) ? 'pod' : 'tip';
+    if (slot === 8) return 'snipe';
+    if (slot === 10) return 'blind';
+    const opts: [string, number][] = [['line', 45]];
+    if (slot >= 12) opts.push(['skip', 16]);
+    if ([9, 11, 12, 13].includes(slot)) opts.push(['loop', 12]);
+    if (slot === 11 || slot === 12) opts.push(['crash', 18]);
+    if (slot >= 12) opts.push(['switch', 12]);
+    if (slot === 14) opts.push(['blind', 10]);
+    const tot = opts.reduce((a, o) => a + o[1], 0); let x = r.next() * tot;
+    for (const [k, w] of opts) { if ((x -= w) < 0) return k; }
+    return 'line';
+  }
+  /** Dónde termina la fase (a lo ancho), según quién carga y la jugada */
+  playY(play: string, slot: number, y0: number): number {
+    const o = openSide(y0), r = this.rng;
+    let y: number;
+    if (play === 'pick') y = y0 + r.range(-1.5, 1.5);
+    else if (play === 'snipe') y = y0 + o * r.range(-3, 4);
+    else if (play === 'switch') y = y0 + o * (LANE[9] + 3);
+    else if (play === 'blind' && slot === 14) y = y0 - o * 9;
+    else if (play === 'loop' && slot === 9) y = y0 + o * (LANE[11] + 3);
+    else y = laneY(slot, y0);
+    return clamp(y + r.range(-2.5, 2.5), 4, 66);
   }
 
   kickPlay() {
@@ -527,13 +579,14 @@ export class Match {
     this.poss = 1 - T; this.phase = 'play'; this.phaseN = 0; this.addTime(30); this.dead = false;
   }
 
-  tryScored(team: number, scorer: { p: Player; slot: number }, text: string, fromX?: number, sub = 'break', fromY?: number) {
+  tryScored(team: number, scorer: { p: Player; slot: number }, text: string, fromX?: number, sub = 'break', fromY?: number, play?: string) {
     this.score[team] += 5; this.ts[team].tries++;
     const st = this.st(scorer.p); if (st) { st.tries++; st.pts += 5; }
-    this.convY = this.rng.range(5, 65);
+    // donde apoya: cerca de donde venía la jugada (un quiebre puede abrirse hacia la banda)
+    this.convY = fromY == null ? this.rng.range(5, 65) : sub === 'close' || sub === 'maul' ? clamp(this.y, 4, 66) : clamp(this.y + this.rng.range(-8, 8), 3, 67);
     this.y = this.convY; this.x = team === 0 ? 100 : 0;
     const fx = fromX ?? this.x; const run = Math.abs(this.x - fx);
-    this.emit('try', team, fx, this.x, text, 1.8 + Math.min(2.4, run / 22), { big: true, pid: scorer.p.id, who: scorer.slot, sub, y0: fromY ?? this.y });
+    this.emit('try', team, fx, this.x, text, 1.8 + Math.min(2.4, run / 22), { big: true, pid: scorer.p.id, who: scorer.slot, sub, y0: fromY ?? this.y, play });
     this.phase = 'conversion'; this.poss = team; this.dead = true; this.lastScorer = team;
     this.s[1 - team].pens22 = 0;
   }

@@ -1,11 +1,11 @@
 // Cancha 2D animada. Cada evento del motor se convierte en una pequeña coreografía:
 // quién recibe la pelota, quién corre, quién tacklea, quién persigue y cómo se reacomodan las líneas.
 // Las coordenadas son relativas al local (x: 0 = su try, 100 = try rival); al entretiempo se invierte el dibujo.
-import type { Match, MEvent } from '../sim/engine';
+import { type Match, type MEvent, openSide } from '../sim/engine';
 
 const L = 100, WID = 70, IG = 9;
 interface Key { t: number; x: number; y: number }
-interface Dot { keys: Key[]; ox: number; oy: number; ph: number; down: number }
+interface Dot { keys: Key[]; ox: number; oy: number; ph: number; down: number; off: number }
 type BallSeg =
   | { t0: number; t1: number; k: 'hold'; team: number; i: number }
   | { t0: number; t1: number; k: 'fly'; fx: number; fy: number; tx: number; ty: number; arc: number }
@@ -25,6 +25,8 @@ export class Pitch {
   colors: [string, string, string, string] = ['#c00', '#fff', '#00c', '#fff'];
   banner: { text: string; from: number; until: number; color: string } | null = null;
   last: Pt = { x: 50, y: 35 };
+  absent: [Set<number>, Set<number>] = [new Set(), new Set()];
+  cards: MEvent['cards'] = undefined;
 
   constructor(cv: HTMLCanvasElement, m: Match) {
     this.cv = cv; this.ctx = cv.getContext('2d')!;
@@ -32,7 +34,7 @@ export class Pitch {
     if (sameish(this.colors[0], this.colors[2])) this.colors[2] = this.colors[3];
     const now = performance.now();
     for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) {
-      this.dots[t].push({ keys: [{ t: now, x: 50, y: 35 }], ox: rnd(-1.5, 1.5), oy: rnd(-2, 2), ph: Math.random() * 6.28, down: 0 });
+      this.dots[t].push({ keys: [{ t: now, x: 50, y: 35 }], ox: rnd(-1.5, 1.5), oy: rnd(-2, 2), ph: Math.random() * 6.28, down: 0, off: 0 });
     }
     const ko = this.kickoffLayout(0);
     for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) this.dots[t][i].keys = [{ t: now, ...ko[t][i] }];
@@ -137,7 +139,16 @@ export class Pitch {
     // punto de partida: donde está cada uno ahora
     for (const tm of this.dots) for (const d of tm) { const p = this.dotPos(d, now); d.keys = [{ t: now, x: p.x, y: p.y }]; d.down = 0; }
     const T = (f: number) => now + f * D;
-    const go = (t: number, i: number, f: number, p: Pt) => this.dots[t][i].keys.push({ t: T(f), x: clampX(p.x), y: clampY(p.y) });
+    // jugadores afuera por amarilla (10 minutos) o roja (resto del partido): caminan a la banda y desaparecen
+    const out: [Set<number>, Set<number>] = [new Set(), new Set()];
+    (e.cards || []).forEach((c, t) => { c.y.forEach(([sl]) => out[t].add(sl)); c.r.forEach(sl => out[t].add(sl)); });
+    for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) {
+      const d = this.dots[t][i];
+      if (out[t].has(i) && !d.off) { const p = d.keys[0]; d.keys.push({ t: T(0.9), x: 50 + (t === 0 ? -3 : 3), y: p.y < 35 ? -3 : 73 }); d.off = T(0.9); }
+      else if (!out[t].has(i) && d.off) { d.off = 0; d.keys = [{ t: now, x: 50 + (t === 0 ? -3 : 3), y: -3 }]; }
+    }
+    this.absent = out; this.cards = e.cards;
+    const go = (t: number, i: number, f: number, p: Pt) => { if (!out[t].has(i)) this.dots[t][i].keys.push({ t: T(f), x: clampX(p.x), y: clampY(p.y) }); };
     const all = (lay: Pt[][], f: number, skip: Set<string> = new Set()) => { for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) if (!skip.has(t + ':' + i)) go(t, i, f, lay[t][i]); };
     const cur = (t: number, i: number) => { const k = this.dots[t][i].keys; return k[k.length - 1]; };
     const bp = this.ballPos(now);
@@ -152,62 +163,123 @@ export class Pitch {
     const k = e.kind;
     const line = att === 0 ? 100 : 0;
     const nearest = (team: number, p: Pt, n: number, exclude: number[] = []) =>
-      [...Array(15).keys()].filter(i => !exclude.includes(i)).map(i => ({ i, d: dist(cur(team, i), p) })).sort((a, b) => a.d - b.d).slice(0, n).map(o => o.i);
+      [...Array(15).keys()].filter(i => !exclude.includes(i) && !out[team].has(i)).map(i => ({ i, d: dist(cur(team, i), p) })).sort((a, b) => a.d - b.d).slice(0, n).map(o => o.i);
+
+    /** Arma la jugada hasta que el carrier recibe: pases por la línea, rulos, cruces, pases saltados o pick and go.
+     *  Devuelve cuándo y dónde recibe; mueve a los que participan y arma los tramos de la pelota. */
+    const buildPlay = (A: number, c: number, play: string, x0: number, y0: number, skipSet: Set<string>) => {
+      const dA = A === 0 ? 1 : -1; const op = openSide(y0);
+      const lay = this.openLayout(A, x0, y0);
+      const ruck: Pt = { x: x0 - dA * 0.8, y: y0 };
+      const on = (i: number) => !out[A].has(i) && i !== c;
+      skipSet.add(`${A}:${c}`);
+      if (play === 'pick') {
+        const p0 = { x: x0 - dA * 1.2, y: y0 + 0.6 };
+        go(A, c, 0.1, p0); go(A, 8, 0.08, { x: x0 - dA * 1.6, y: y0 - 1.2 });
+        rest(0, ruck); hold(0.14, 0.15, A, c);
+        return { f: 0.14, pos: p0 };
+      }
+      go(A, 8, 0.06, ruck);
+      if (play === 'snipe' || c === 8) { hold(0, 0.1, A, 8); return { f: 0.08, pos: ruck }; }
+      hold(0, 0.08, A, 8);
+      const recv = (i: number, dx = 1.2): Pt => ({ x: lay[A][i].x + dA * dx, y: lay[A][i].y });
+      let chain: number[] = [];
+      const side = (i: number) => Math.sign(lay[A][i].y - y0);
+      const cSide = side(c) || op;
+      if (play === 'tip') {
+        const pod = [0, 1, 2, 3, 4].filter(i => on(i)).sort((a, b) => dist(lay[A][a], lay[A][c]) - dist(lay[A][b], lay[A][c]))[0];
+        if (pod != null) chain = [pod];
+      } else if (play === 'line') {
+        const wide = Math.abs(lay[A][c].y - y0);
+        chain = [9, 11, 12, 13, 14].filter(i => on(i) && side(i) === cSide && Math.abs(lay[A][i].y - y0) < wide)
+          .sort((a, b) => Math.abs(lay[A][a].y - y0) - Math.abs(lay[A][b].y - y0))
+          .filter((i, n) => i === 9 || n === 0 || Math.random() < 0.7);
+      } else if (play === 'skip' || play === 'crash' || play === 'switch') {
+        if (on(9)) chain = [9];
+      } else if (play === 'loop') {
+        const mate = on(11) ? 11 : on(12) ? 12 : -1;
+        if (on(9) && mate >= 0) chain = [9, mate, 9];
+        else if (c === 9 && mate >= 0) chain = [mate];
+        else if (on(9)) chain = [9];
+      }
+      // tiempos: el medio scrum saca a los 0.08 y cada pase toma 0.1
+      let f = 0.08; let from: Pt = ruck;
+      const seen = new Map<number, number>();
+      for (let n = 0; n < chain.length; n++) {
+        const i = chain[n]; skipSet.add(`${A}:${i}`);
+        const k2 = (seen.get(i) || 0); seen.set(i, k2 + 1);
+        // en el rulo el apertura vuelve a recibir por afuera de su compañero
+        const at: Pt = k2 > 0 ? { x: lay[A][chain[n - 1]].x + dA * 0.5, y: lay[A][chain[n - 1]].y + cSide * 4 } : recv(i);
+        if (k2 === 0) go(A, i, Math.max(0.06, f - 0.04), { x: at.x - dA * 1.5, y: at.y });
+        go(A, i, f + 0.08, at);
+        fly(f, f + 0.08, from, at, 0.5); hold(f + 0.08, f + 0.1, A, i);
+        from = at; f += 0.1;
+        // después de pasar sigue corriendo un poco
+        if (chain.indexOf(i, n + 1) < 0) go(A, i, Math.min(0.95, f + 0.18), { x: at.x + dA * 2.5, y: at.y + cSide * 1.5 });
+      }
+      let cp: Pt;
+      if (play === 'switch') cp = { x: from.x + dA * 0.5, y: from.y + cSide * 1 };   // corta hacia adentro y se cruza con el apertura
+      else if (play === 'crash') cp = { x: lay[A][c].x + dA * 3, y: lay[A][c].y };    // entra recto y fuerte
+      else cp = recv(c, play === 'skip' ? 0.8 : 1.5);
+      go(A, c, Math.max(0.08, f - 0.05), { x: cp.x - dA * (play === 'switch' ? 0 : 2), y: play === 'switch' ? cp.y + cSide * 6 : cp.y });
+      go(A, c, f + 0.08, cp);
+      fly(f, f + 0.08, from, cp, play === 'skip' ? 1.4 : 0.5);
+      return { f: f + 0.08, pos: cp };
+    };
 
     if (k === 'phase' || k === 'knock' || k === 'turnover' || k === 'held') {
       // A = equipo que llevaba la pelota en la fase
       const A = k === 'turnover' ? 1 - att : att; const dA = A === 0 ? 1 : -1;
       const x0 = e.x0, x1 = e.x1;
-      const startLay = this.openLayout(A, x0, y0);
-      const c = k === 'turnover' ? [5, 6, 7, 0, 2][Math.floor(Math.random() * 5)] : who;
-      const tk = k === 'turnover' ? who : (e.tackler ?? nearest(1 - A, { x: x1, y: y1 }, 1)[0]);
-      const cStart = startLay[A][c];
-      const shStart = this.dotPos(this.dots[A][8], now);
-      go(A, 8, 0.12, { x: x0 - dA * 0.8, y: y0 });
-      go(A, c, 0.15, cStart);
+      const fwdOn = [5, 6, 7, 0, 2].filter(i => !out[A].has(i));
+      const c = k === 'turnover' ? (fwdOn[Math.floor(Math.random() * fwdOn.length)] ?? 5) : who;
+      const play = k === 'turnover' ? 'pod' : (e.play || 'pod');
+      const skip = new Set<string>();
+      const got = buildPlay(A, c, play, x0, y0, skip);
       const contact = { x: x1 + (k === 'held' ? dA * 1.2 : 0), y: y1 };
-      go(A, c, 0.72, { x: contact.x - dA * 0.4, y: contact.y });
-      go(1 - A, tk, 0.7, { x: contact.x + dA * 0.6, y: contact.y + 0.3 });
+      const cf = Math.min(0.86, got.f + (play === 'pick' ? 0.45 : 0.3));
+      go(A, c, cf, { x: contact.x - dA * 0.4, y: contact.y });
+      const tk = k === 'turnover' ? who : nearest(1 - A, contact, 1)[0];
+      skip.add(`${1 - A}:${tk}`);
+      go(1 - A, tk, cf - 0.03, { x: contact.x + dA * 0.6, y: contact.y + 0.3 });
       const newAtt = k === 'turnover' || k === 'knock' ? 1 - A : A;
       const endLay = this.openLayout(newAtt, x1, y1);
-      const skip = new Set([`${A}:${c}`, `${1 - A}:${tk}`]);
-      for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) if (!skip.has(`${t}:${i}`)) { go(t, i, 0.55, mid(cur(t, i), endLay[t][i], 0.6)); go(t, i, 1, endLay[t][i]); }
+      for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) if (!skip.has(`${t}:${i}`)) { const p0 = cur(t, i); go(t, i, got.f * 0.9, { x: p0.x + (t === A ? 0 : -dA * 0.6), y: p0.y + (y1 - p0.y) * 0.08 }); go(t, i, Math.max(got.f + 0.1, cf - 0.1), mid(cur(t, i), endLay[t][i], 0.55)); go(t, i, 1, endLay[t][i]); }
+      for (const key of skip) { const [t, i] = key.split(':').map(Number); if (i !== c && !(t === 1 - A && i === tk)) go(t, i, 1, endLay[t][i]); }
       go(A, c, 1, { x: contact.x - dA * 0.6, y: contact.y }); go(1 - A, tk, 1, { x: contact.x + dA * 0.5, y: contact.y });
-      this.dots[A][c].down = T(0.75); if (k !== 'turnover') this.dots[1 - A][tk].down = T(0.75);
-      void shStart;
-      hold(0, 0.14, A, 8); fly(0.14, 0.3, { x: x0 - dA * 0.8, y: y0 }, cStart, 0.6); hold(0.3, 0.74, A, c);
-      if (k === 'knock') { fly(0.74, 0.86, contact, { x: contact.x + dA * 2, y: contact.y + 1.5 }, 0.8); rest(0.86, { x: contact.x + dA * 2, y: contact.y + 1.5 }); }
-      else if (k === 'turnover') hold(0.76, 1, 1 - A, tk);
-      else rest(0.74, contact);
+      this.dots[A][c].down = T(cf + 0.02); if (k !== 'turnover') this.dots[1 - A][tk].down = T(cf + 0.02);
+      hold(got.f, cf + 0.02, A, c);
+      if (k === 'knock') { fly(cf + 0.02, cf + 0.12, contact, { x: contact.x + dA * 2, y: contact.y + 1.5 }, 0.8); rest(cf + 0.12, { x: contact.x + dA * 2, y: contact.y + 1.5 }); }
+      else if (k === 'turnover') hold(cf + 0.04, 1, 1 - A, tk);
+      else rest(cf + 0.02, contact);
     } else if (k === 'break') {
       const x0 = e.x0, x1 = e.x1; const c = who;
-      const startLay = this.openLayout(att, x0, y0); const cStart = startLay[att][c];
-      go(att, 8, 0.08, { x: x0 - dir * 0.8, y: y0 }); go(att, c, 0.12, cStart);
-      const swerve = { x: x0 + (x1 - x0) * 0.45, y: clampY(cStart.y + (y1 - cStart.y) * 0.3 + rnd(-6, 6)) };
-      go(att, c, 0.45, swerve); go(att, c, 0.85, { x: x1, y: y1 });
+      const skip = new Set<string>();
+      const got = buildPlay(att, c, e.play || 'line', x0, y0, skip);
+      const cStart = got.pos; const g = got.f;
+      const swerve = { x: x0 + (x1 - x0) * 0.45, y: clampY(cStart.y + (y1 - cStart.y) * 0.3 + rnd(-5, 5)) };
+      go(att, c, g + (0.85 - g) * 0.4, swerve); go(att, c, 0.88, { x: x1, y: y1 });
       const chasers = nearest(1 - att, swerve, 4);
-      chasers.forEach((i, j) => { go(1 - att, i, 0.5, { x: swerve.x + dir * (2 + j), y: swerve.y + (j - 1.5) * 3 }); go(1 - att, i, 0.88, { x: x1 + dir * (0.8 + j * 1.2), y: y1 + (j - 1.5) * 2 }); });
-      const support = nearest(att, cStart, 3, [c, 8]);
-      support.forEach((i, j) => { go(att, i, 0.6, { x: swerve.x - dir * (3 + j * 2), y: swerve.y + (j - 1) * 4 }); go(att, i, 0.95, { x: x1 - dir * (2 + j * 2), y: y1 + (j - 1) * 3 }); });
+      chasers.forEach((i, j) => { skip.add(`${1 - att}:${i}`); go(1 - att, i, g + 0.25, { x: swerve.x + dir * (2 + j), y: swerve.y + (j - 1.5) * 3 }); go(1 - att, i, 0.9, { x: x1 + dir * (0.8 + j * 1.2), y: y1 + (j - 1.5) * 2 }); });
+      const support = nearest(att, cStart, 3, [c, 8]).filter(i => !skip.has(`${att}:${i}`));
+      support.forEach((i, j) => { skip.add(`${att}:${i}`); go(att, i, g + 0.3, { x: swerve.x - dir * (3 + j * 2), y: swerve.y + (j - 1) * 4 }); go(att, i, 0.97, { x: x1 - dir * (2 + j * 2), y: y1 + (j - 1) * 3 }); });
       const endLay = this.openLayout(att, x1, y1);
-      const skip = new Set([`${att}:${c}`, ...chasers.map(i => `${1 - att}:${i}`), ...support.map(i => `${att}:${i}`)]);
-      for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) if (!skip.has(`${t}:${i}`)) { go(t, i, 0.5, mid(cur(t, i), endLay[t][i], 0.4)); go(t, i, 1, endLay[t][i]); }
-      this.dots[1 - att][chasers[0]].down = T(0.88);
-      hold(0, 0.1, att, 8); fly(0.1, 0.22, { x: x0 - dir * 0.8, y: y0 }, cStart, 0.6); hold(0.22, 0.86, att, c); rest(0.86, { x: x1, y: y1 });
+      for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) if (!skip.has(`${t}:${i}`)) { const p0 = cur(t, i); go(t, i, g * 0.9, p0); go(t, i, Math.max(g + 0.1, 0.5), mid(cur(t, i), endLay[t][i], 0.4)); go(t, i, 1, endLay[t][i]); }
+      if (chasers.length) this.dots[1 - att][chasers[0]].down = T(0.9);
+      hold(g, 0.88, att, c); rest(0.88, { x: x1, y: y1 });
     } else if (k === 'try') {
       const sub = e.sub || 'break'; const c = who;
       const td = { x: line + dir * 2.2, y: y1 };
       const tdF = sub === 'pentry' ? 0.05 : sub === 'close' ? 0.45 : 0.68;
       if (sub === 'break') {
-        const startLay = this.openLayout(att, e.x0, y0); const cStart = startLay[att][c];
-        go(att, 8, 0.06, { x: e.x0 - dir * 0.8, y: y0 }); go(att, c, 0.1, cStart);
+        const got = buildPlay(att, c, e.play || 'line', e.x0, y0, new Set()); const cStart = got.pos;
         const swerve = { x: e.x0 + (line - e.x0) * 0.5, y: clampY(cStart.y + (y1 - cStart.y) * 0.4 + rnd(-6, 6)) };
-        go(att, c, 0.4, swerve); go(att, c, tdF, td);
+        go(att, c, got.f + (tdF - got.f) * 0.45, swerve); go(att, c, tdF, td);
         const chasers = nearest(1 - att, swerve, 4);
         chasers.forEach((i, j) => go(1 - att, i, tdF + 0.05, { x: line + dir * (0.5 + j), y: y1 + (j - 1.5) * 4 }));
         const support = nearest(att, cStart, 4, [c]);
         support.forEach((i, j) => go(att, i, tdF + 0.15, { x: line + dir * 1, y: y1 + (j - 1.5) * 4 }));
-        hold(0, 0.08, att, 8); fly(0.08, 0.18, { x: e.x0 - dir * 0.8, y: y0 }, cStart, 0.6); hold(0.18, tdF, att, c);
+        hold(got.f, tdF, att, c);
       } else if (sub === 'close') {
         const startLay = this.openLayout(att, e.x0, y0);
         go(att, c, 0.12, startLay[att][c]); go(att, c, tdF, td);
@@ -372,6 +444,7 @@ export class Pitch {
     for (let t = 0; t < 2; t++) {
       for (let i = 0; i < 15; i++) {
         const dot = this.dots[t][i];
+        if (dot.off && now >= dot.off) continue;
         const p = this.dotPos(dot, now);
         const px = this.sx(p.x), py = this.sy(p.y);
         const down = dot.down && now > dot.down;
@@ -384,6 +457,16 @@ export class Pitch {
         if (r >= 6.5) { c.fillStyle = contrast(this.colors[t * 2]); c.font = `bold ${Math.round(r)}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), px, py + 0.5); }
       }
     }
+    // tarjetas: quién está afuera y cuánto le falta
+    if (this.cards) this.cards.forEach((cd, t) => {
+      const items = [...cd.y.map(([sl, m]) => ({ sl, txt: `${sl + 1} · ${m}'`, col: '#f1c40f' })), ...cd.r.map(sl => ({ sl, txt: `${sl + 1}`, col: '#e74c3c' }))];
+      items.forEach((it, n) => {
+        const right = t === 1; const x = right ? this.w - 8 - (n + 1) * 62 : 8 + n * 62, y = 6;
+        c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x, y, 58, 18);
+        c.fillStyle = it.col; c.fillRect(x + 4, y + 3, 9, 12);
+        c.fillStyle = '#fff'; c.font = 'bold 11px sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(it.txt, x + 17, y + 9.5);
+      });
+    });
     const bx = this.sx(b.x), by = this.sy(b.y); const lift = b.h * (this.h / 70);
     c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.ellipse(bx + 1, by + 2, 4, 2.5, 0, 0, 7); c.fill();
     c.save(); c.translate(bx, by - lift); c.rotate(b.h > 0.5 ? now / 110 : 0.3);

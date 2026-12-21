@@ -46,6 +46,8 @@ El sorteo del Mundial usa 4 bombos de 6 según el ranking (uno de cada bombo por
 
 Simula acción por acción: fases de ruck, quiebres, knock-ons, robos, penales (a los palos, a touch o tap), lineouts con maul, scrums dominantes, box kicks, 50:22, drops, tries penales, amarillas (10 minutos), rojas, lesiones, cambios según el cansancio y alargue en eliminatorias. Los puntos siguen el sistema de bonus estándar. Un partido promedia unos 50 puntos y 5 o 6 tries, y en vivo puedes hacer cambios y modificar la táctica.
 
+En la cancha 2D cada fase se arma con una jugada según quién carga: pick and go, pases cortos entre forwards, la pelota por la línea, pase saltado, rulo, cruce, crash ball o lado ciego. El ruck siguiente queda donde tacklearon al carrier, y los jugadores con amarilla o roja salen a la banda (arriba de la cancha se ve quién está afuera y cuántos minutos le faltan).
+
 ## Desarrollo
 
 ```bash
