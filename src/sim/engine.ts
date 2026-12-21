@@ -405,6 +405,9 @@ export class Match {
     this.addTime(tsec); this.dead = false;
   }
 
+  /** La touch más cercana a donde está el pateador (si está casi al medio, cualquiera de las dos) */
+  nearTouch(y: number) { return Math.abs(y - 35) < 3 ? (this.rng.chance(0.5) ? 1 : 69) : y < 35 ? 1 : 69; }
+
   /** Qué jugada se arma para que el carrier reciba la pelota */
   choosePlay(slot: number): string {
     const r = this.rng;
@@ -471,16 +474,17 @@ export class Match {
     this.advance(g);
     // 50:22
     if (toTouch && x0 !== this.x && d > 50 && d < 80 && this.dist(a) < 22 && this.rng.chance(0.18)) {
-      this.y = this.rng.chance(0.5) ? 1 : 69;
+      this.y = this.nearTouch(y0);
       this.emit('kick', a, x0, this.x, `¡50:22 de ${this.nm(kicker)}! Lineout propio en los 22 rivales.`, 2, { big: true, sub: 'touch', who: kicker?.slot, y0 });
       this.phase = 'lineout'; this.dead = true; this.addTime(25); return;
     }
     if (toTouch) {
-      this.y = this.rng.chance(0.5) ? 1 : 69;
+      this.y = this.nearTouch(y0);
       this.emit('kick', a, x0, this.x, `${this.nm(kicker)} patea a touch y gana ${Math.round(Math.abs(this.x - x0))} metros.`, 1.9, { sub: 'touch', who: kicker?.slot, y0 });
       this.poss = 1 - a; this.phase = 'lineout'; this.dead = true; this.addTime(25); return;
     }
-    this.y = this.rng.range(10, 60);
+    // la patada larga cae por el mismo lado de la cancha, no cruza todo el ancho
+    this.y = clamp(y0 + this.rng.range(-14, 14), 8, 62);
     this.poss = 1 - a; this.phaseN = 0;
     this.emit('kick', a, x0, this.x, `Patada larga de ${this.nm(kicker)}. Recibe ${D.inp.short}.`, 1.9, { sub: 'long', who: kicker?.slot, y0 });
     this.addTime(16);
@@ -578,7 +582,7 @@ export class Match {
     const x0 = this.x; const y0 = this.y;
     const gain = Math.min(d - 5, 18 + k / 5 + this.rng.range(-4, 10));
     this.advance(Math.max(0, gain), T);
-    this.y = this.rng.chance(0.5) ? 1 : 69;
+    this.y = this.nearTouch(y0);
     this.emit('kick', T, x0, this.x, `${this.nm(gk)} patea el penal a touch. Lineout ${sd.inp.short} a ${Math.round(this.dist(T))} m del try.`, 2, { sub: 'touch', who: gk?.slot, y0, pen: true });
     this.phase = 'lineout'; this.addTime(40);
   }
