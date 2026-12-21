@@ -1,7 +1,7 @@
 // Competencias, formatos y calendario (semana 0 = primera semana de julio)
 
 export type Format =
-  | { kind: 'league'; legs: 1 | 2; playoff: 'top14' | 'sf' | 'qf8' | 'qf6' | 'none' }
+  | { kind: 'league'; legs: 1 | 2; playoff: 'top14' | 'sf' | 'qf8' | 'qf6' | 'final' | 'none' }
   | { kind: 'pools'; pools: number; advance: number } // Champions Cup: grupos + octavos
   | { kind: 'worldcup' }                               // 6 grupos de 4, octavos con mejores terceros
   | { kind: 'cross'; finals: 'all' | 'final' }         // dos grupos que se cruzan (cada uno juega contra todo el otro grupo) + finales
@@ -45,6 +45,19 @@ export const COMPS: CompDef[] = [
   { id: 'sra', name: 'Súper Rugby Américas', short: 'SRA', region: 'sudamerica', national: false, color: '#0b5a2b', prize: 0.5,
     teams: ['sel', 'pmp', 'dog', 'tar', 'cap', 'pen', 'cob', 'yac'],
     format: { kind: 'league', legs: 2, playoff: 'sf' }, weeks: () => [...range(30, 43), 44, 45] },
+  // ---------- ligas amateur de Argentina y Chile (planteles ficticios). Van de julio a junio con pausa en el verano ----------
+  { id: 'urba', name: 'Top 14 de la URBA', short: 'URBA', region: 'sudamerica', national: false, color: '#1b3f8b', prize: 0.05,
+    teams: ['ualu', 'uadr', 'ubac', 'ubcr', 'ucsi', 'uchm', 'ucub', 'uhin', 'ulpl', 'ulma', 'ulti', 'unew', 'urbv', 'usic'],
+    desc: 'Torneo superior de la Unión de Rugby de Buenos Aires: 14 clubes, todos contra todos a dos ruedas; los 4 primeros juegan semifinales y final.',
+    format: { kind: 'league', legs: 2, playoff: 'sf' }, weeks: () => [...range(0, 12), ...range(34, 48)] },
+  { id: 'arusa', name: 'Top 10 ARUSA', short: 'T10', region: 'sudamerica', national: false, color: '#d52b1e', prize: 0.03,
+    teams: ['ccob', 'cold', 'cred', 'cpwc', 'csta', 'cojo', 'cmac', 'cuc', 'cdob', 'cspo'],
+    desc: 'Primera Nacional de Chile (Asociación de Rugby de Santiago): 10 clubes a dos ruedas, semifinales 1° vs 4° y 2° vs 3° y final. El último desciende y lo reemplaza el campeón de la Segunda Nacional.',
+    format: { kind: 'league', legs: 2, playoff: 'sf' }, weeks: () => [...range(0, 8), ...range(36, 46)] },
+  { id: 'arusa2', name: 'Segunda Nacional', short: 'S2', region: 'sudamerica', national: false, color: '#8a1c1c', prize: 0.01,
+    teams: ['calu', 'cabr', 'cgau', 'clag', 'ctro', 'cgab', 'cgeo', 'cloc', 'cnew', 'ctab'],
+    desc: 'Segunda división de Chile: 10 clubes a dos ruedas y final entre los dos primeros. El campeón asciende al Top 10.',
+    format: { kind: 'league', legs: 2, playoff: 'final' }, weeks: () => [...range(0, 8), ...range(36, 45)] },
   // ---------- selecciones ----------
   { id: 'sixn', name: 'Seis Naciones', short: '6N', region: 'selecciones', national: true, color: '#0a2240', prize: 6,
     teams: ['FRA', 'IRE', 'ENG', 'SCO', 'WAL', 'ITA'], format: { kind: 'league', legs: 1, playoff: 'none' }, weeks: () => [31, 32, 34, 35, 37] },

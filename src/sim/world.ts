@@ -29,6 +29,7 @@ export interface WorldState {
   players: Player[]; nextPid: number; nextFid: number;
   clubs: Record<string, ClubState>; comps: CompState[]; history: HistoryEntry[]; news: News[];
   callups: Record<string, number[]>; mode: 'career' | 'free'; career: any; freeComp: string | null;
+  leagueTeams?: Record<string, string[]>; // ligas con ascenso y descenso: equipos de la temporada
   customs: CustomDef[]; customComps: CompState[];
   ranking: Record<string, number>;
   rwc: { auto: Record<number, string[]>; qualified: Record<number, string[]>; direct: string[]; rep: string[]; slots?: Record<string, number>; path?: { ps: string[]; aa: string[]; fqt: string[] } };
@@ -56,6 +57,9 @@ export class World {
     }
     for (const t of TEAMS) if (!s.clubs[t.id]) s.clubs[t.id] = makeClubState(s, t);
     if (!s.players.some(p => p.club === 'cap')) { fillClubSquad(s, this.rng, TEAM['cap']); s.clubs['cap'] = makeClubState(s, TEAM['cap']); }
+    // clubes nuevos (por ejemplo las ligas amateur): plantel ficticio y, si la temporada no empezó, su torneo
+    for (const t of TEAMS) if (!t.national && !s.players.some(p => p.club === t.id)) { fillClubSquad(s, this.rng, t); s.clubs[t.id] = makeClubState(s, t); }
+    if (s.week === 0) for (const def of COMPS) if (['urba', 'arusa', 'arusa2'].includes(def.id) && !s.comps.some(c => c.id === def.id)) { const c = this.makeComp(def, s.year); if (c) s.comps.push(c); }
     for (const c of s.comps) if (c.id === 'nc' && !c.groups.length) {
       c.groups = [{ name: 'Grupo Norte', teams: c.teams.filter(t => EUROPE.has(t)) }, { name: 'Grupo Sur', teams: c.teams.filter(t => !EUROPE.has(t)) }];
     }
@@ -314,7 +318,7 @@ export class World {
   // ---------- competencias ----------
   makeComp(def: CompDef, year: number, teamsOverride?: string[], groupsOverride?: { name: string; teams: string[] }[]): CompState | null {
     const weeks = def.weeks(year); if (!weeks) return null;
-    const teams = teamsOverride || def.teams.slice();
+    const teams = teamsOverride || (this.s.leagueTeams?.[def.id] || def.teams).slice();
     const c: CompState = { id: def.id, year, teams, fixtures: [], groups: [], weeks, regRounds: 0, seeds: {}, champion: null, runnerUp: null };
     const f = def.format;
     if (f.kind === 'league') {
@@ -370,7 +374,8 @@ export class World {
       const t = this.table(c).map(s => s.team); if (stageIdx === 0) t.forEach((x, i) => c.seeds[x] = i + 1);
       const isFinal = (fmt.playoff === 'sf' && stageIdx === 1) || (fmt.playoff !== 'sf' && stageIdx === 2);
       const neutralFinal = ['top14', 'prem', 'currie', 'jl1'].includes(c.id) || c.id === 'prem';
-      if (fmt.playoff === 'sf') {
+      if (fmt.playoff === 'final') { if (stageIdx === 0) ko('Final', [[t[0], t[1]]]); }
+      else if (fmt.playoff === 'sf') {
         if (stageIdx === 0) ko('Semifinal', [[t[0], t[3]], [t[1], t[2]]]);
         else ko('Final', pairUp('Semifinal'), neutralFinal);
       } else if (fmt.playoff === 'qf8') {
@@ -708,6 +713,15 @@ export class World {
     for (const p of this.s.players) resetSeasonStats(p);
   }
   endSeason() {
+    // ascenso y descenso en Chile: el último del Top 10 baja y sube el campeón de la Segunda Nacional
+    const t10 = this.s.comps.find(c => c.id === 'arusa'), s2 = this.s.comps.find(c => c.id === 'arusa2');
+    if (t10 && s2 && s2.champion) {
+      const tt = this.table(t10).map(x => x.team); const down = tt[tt.length - 1]; const up = s2.champion;
+      this.s.leagueTeams = this.s.leagueTeams || {};
+      this.s.leagueTeams['arusa'] = t10.teams.filter(t => t !== down).concat(up);
+      this.s.leagueTeams['arusa2'] = s2.teams.filter(t => t !== up).concat(down);
+      this.news(`⬆️ ${TEAM[up].name} asciende al Top 10 ARUSA y ⬇️ ${TEAM[down].name} desciende a la Segunda Nacional.`, 'info', up);
+    }
     // envejecer, retirar, contratos y juveniles
     const retired: Player[] = [];
     for (const p of this.s.players) {

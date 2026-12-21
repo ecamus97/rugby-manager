@@ -9,9 +9,10 @@ Simulador y manager de rugby con las principales ligas del mundo y los torneos i
 | Europa | Top 14 (con barrage), Gallagher Premiership, United Rugby Championship, Investec Champions Cup (grupos + octavos) |
 | Hemisferio sur y Japón | Super Rugby Pacific, Currie Cup, Japan Rugby League One |
 | Sudamérica | Súper Rugby Américas (Selknam, Pampas, Dogos XV, Tarucas, Capibaras, Peñarol, Cobras, Yacaré) |
+| Amateur (planteles ficticios) | Top 14 de la URBA (Argentina), Top 10 ARUSA y Segunda Nacional (Chile), con ascenso y descenso entre las dos divisiones chilenas |
 | Selecciones | Rugby World Cup (cada 4 años: 2027, 2031…, 24 equipos) con clasificatorios regionales y repechaje, Seis Naciones, The Rugby Championship, Nations Championship y Nations Cup (años pares, armadas con el ranking mundial), Sudamericano |
 
-78 clubes, 43 selecciones (incluida Argentina XV) y unos 3.700 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, con su nivel, potencial y los 9 atributos.
+112 clubes, 43 selecciones (incluida Argentina XV) y unos 3.700 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, con su nivel, potencial y los 9 atributos.
 
 **Editar la base desde una planilla:** descarga la planilla de jugadores reales como CSV (solo la pestaña Jugadores) y corre `npm run import-players ruta/al/archivo.csv`. El script reescribe `src/data/realPlayers.ts` y avisa de filas con códigos o valores que no sirven. Si una fila tiene los 9 atributos se usan tal cual; si no, se generan a partir del nivel. Los cambios se ven en partidas nuevas.
 
