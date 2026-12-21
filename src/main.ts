@@ -4,7 +4,7 @@ import { COMPS, COMP, weekLabel, TRANSFER_WEEKS, type CustomDef } from './data/c
 import { World, createWorld, seasonLabel, type CompState } from './sim/world';
 import { Match, type MEvent } from './sim/engine';
 import { ovr, ovrAt, value, fullName, matchOvr } from './sim/players';
-import { POS_NAME, POSITIONS, SLOT_POS, SLOT_NAME, type Player, type Fixture, type Tactics, type Pos } from './sim/types';
+import { POS_NAME, POSITIONS, ATTRS, ATTR_NAME, SLOT_POS, SLOT_NAME, type Player, type Fixture, type Tactics, type Pos } from './sim/types';
 import {
   newCareer, career, newSeasonCareer, careerWeek, careerSeasonEnd, trainMul, trainFocus, leagueOf, wageBill, SALARY_CAP,
   tryBuy, acceptOffer, releasePlayer, renew, renewCost, askingFee, wageDemand, marketSearch, myFixtures, startUpgrade, upgradeCost,
@@ -744,6 +744,20 @@ class App {
       case 'closeComp': this.compSel = null; this.render(); return;
       case 'compTab': this.compTab = id; this.render(); return;
       case 'player': this.playerModal(+id); return;
+      case 'editPlayer': this.editPlayerModal(+id); return;
+      case 'savePlayer': {
+        const p = w!.pmap.get(+id); if (!p) return;
+        const val = (k: string) => +(document.querySelector<HTMLInputElement>(`input[data-a=pe][data-k=${k}]`)?.value || NaN);
+        for (const k of ATTRS) { const v = val(k); if (Number.isFinite(v)) p.a[k] = Math.round(Math.max(20, Math.min(99, v))); }
+        const age = val('age'); if (Number.isFinite(age)) p.age = Math.round(Math.max(16, Math.min(45, age)));
+        const pot = val('pot'); if (Number.isFinite(pot)) p.pot = Math.round(Math.max(20, Math.min(99, pot)));
+        p.pot = Math.max(p.pot, ovr(p));
+        if (!p.real) {
+          const fn = (document.getElementById('peFn') as HTMLInputElement)?.value.trim(); const ln = (document.getElementById('peLn') as HTMLInputElement)?.value.trim();
+          if (fn) p.fn = fn.slice(0, 20); if (ln) p.ln = ln.slice(0, 24).replace(/\s+/g, ' ');
+        }
+        w!.invalidate(); this.save(); this.toast(`${fullName(p)} actualizado`); if (this.screen !== "live") this.render(); this.playerModal(p.id); return;
+      }
       case 'team': this.teamModal(id); return;
       case 'shortlist': { const c = career(w!); if (!c.shortlist.includes(+id)) c.shortlist.push(+id); else c.shortlist = c.shortlist.filter(x => x !== +id); this.playerModal(+id); return; }
       case 'buyForm': this.buyModal(+id); return;
@@ -841,6 +855,11 @@ class App {
   }
   onInput(e: Event) {
     const el = e.target as HTMLInputElement;
+    if (el.dataset?.a === 'pe') {
+      // nivel en vivo mientras se editan los atributos
+      const id = +(document.querySelector('[data-a=savePlayer]') as HTMLElement)?.dataset.id!; const p = this.w?.pmap.get(id); const o = document.getElementById('peOvr');
+      if (p && o) { const a = { ...p.a }; document.querySelectorAll<HTMLInputElement>('input[data-a=pe]').forEach(x => { if ((ATTRS as readonly string[]).includes(x.dataset.k!)) (a as any)[x.dataset.k!] = Math.max(20, Math.min(99, +x.value || 20)); }); o.textContent = String(ovr({ ...p, a })); }
+    }
     if (el.dataset?.a === 'ticket') { const v = document.getElementById('ticketV'); if (v) v.textContent = `${el.value} €`; }
     if (el.dataset?.a === 'mf' && el.type !== 'checkbox' && el.tagName !== 'SELECT') (this.market as any)[el.dataset.k!] = el.value;
   }
@@ -867,7 +886,20 @@ class App {
         <div class="card"><div class="muted small">Temporada</div><b>${p.st.apps} PJ · ${p.st.tries} tries · ${p.st.pts} pts</b><div class="small">${p.st.tkl} tackles · ${p.st.mom} MVP · ${p.caps} caps</div></div>
       </div>
       <p class="muted small">Carrera en esta partida: ${p.car.apps} partidos, ${p.car.tries} tries, ${p.car.pts} puntos. Forma ${p.form > 2 ? 'buena ▲' : p.form < -2 ? 'mala ▼' : 'normal'} · físico ${Math.round(p.fit)}%.</p>
-      ${actions}<div class="btns" style="margin-top:12px;justify-content:flex-end"><button class="btn" data-a="closeModal">Cerrar</button></div>`);
+      ${actions}<div class="btns" style="margin-top:12px;justify-content:flex-end"><button class="btn" data-a="editPlayer" data-id="${p.id}">✏️ Editar jugador</button><button class="btn" data-a="closeModal">Cerrar</button></div>`);
+  }
+  /** Editar un jugador: los reales solo atributos, potencial y edad; los generados también nombre y apellido */
+  editPlayerModal(id: number) {
+    const w = this.w!; const p = w.pmap.get(id); if (!p) return;
+    const inp = (k: string, v: number, min: number, max: number) => `<input type="number" data-a="pe" data-k="${k}" value="${v}" min="${min}" max="${max}" style="width:76px"/>`;
+    this.modal(`<h2>Editar a ${H.esc(fullName(p))}</h2>
+      <p class="muted small">${p.real ? 'Jugador real: puedes corregir sus atributos, potencial y edad.' : 'Jugador generado: puedes cambiar su nombre, apellido, atributos, potencial y edad.'} Los cambios quedan en esta partida.</p>
+      ${p.real ? '' : `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:10px"><label class="muted small">Nombre <input id="peFn" value="${H.esc(p.fn)}" maxlength="20" style="width:150px"/></label><label class="muted small">Apellido <input id="peLn" value="${H.esc(p.ln)}" maxlength="24" style="width:180px"/></label></div>`}
+      <div class="grid g3" style="gap:8px">${ATTRS.map(k => `<label class="spread small"><span>${ATTR_NAME[k]}</span>${inp(k, p.a[k], 20, 99)}</label>`).join('')}
+        <label class="spread small"><span>Potencial</span>${inp('pot', p.pot, 20, 99)}</label>
+        <label class="spread small"><span>Edad</span>${inp('age', p.age, 16, 45)}</label></div>
+      <div class="spread" style="margin-top:12px"><span>Nivel con estos atributos (${POS_NAME[p.pos].toLowerCase()}): <b id="peOvr">${ovr(p)}</b></span>
+        <div class="btns"><button class="btn pri" data-a="savePlayer" data-id="${p.id}">Guardar</button><button class="btn" data-a="player" data-id="${p.id}">Cancelar</button></div></div>`);
   }
   buyModal(id: number) {
     const w = this.w!; const p = w.p(id); const ask = askingFee(w, p); const dem = wageDemand(w, p);
