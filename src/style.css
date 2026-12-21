@@ -148,3 +148,9 @@ table.t tr.cut td { border-bottom: 2px dashed rgba(241, 196, 15, 0.5); }
   .attrs { grid-template-columns: 1fr; }
   .top .name { font-size: 18px; }
 }
+
+/* selector de equipo en el modo carrera (club / selección) */
+.ctxsw { display: flex; gap: 4px; margin-left: 14px; background: rgba(255,255,255,0.05); border-radius: 10px; padding: 3px; }
+.ctxsw button { display: flex; align-items: center; gap: 6px; background: transparent; border: 0; color: var(--mut, #9fb0c3); padding: 5px 10px; border-radius: 8px; cursor: pointer; font: inherit; font-weight: 700; font-size: 13px; }
+.ctxsw button.on { background: var(--acc); color: #06210f; }
+.ctxsw button:not(.on):hover { background: rgba(255,255,255,0.08); color: #fff; }
