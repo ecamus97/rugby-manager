@@ -209,9 +209,9 @@ export class World {
     this.applyResult(comp, f, m);
     return m;
   }
-  newMatch(comp: CompState, f: Fixture, homeLineup?: Player[], awayLineup?: Player[]): Match {
+  newMatch(comp: CompState, f: Fixture, homeLineup?: Player[], awayLineup?: Player[], seed?: number): Match {
     const knockout = isKO(f);
-    return new Match(this.sideInput(f.home, homeLineup), this.sideInput(f.away, awayLineup), { seed: this.rng.int(1e9), knockout, neutral: !!f.neutral });
+    return new Match(this.sideInput(f.home, homeLineup), this.sideInput(f.away, awayLineup), { seed: seed ?? this.rng.int(1e9), knockout, neutral: !!f.neutral });
   }
   applyResult(comp: CompState, f: Fixture, m: Match) {
     f.hs = m.score[0]; f.as = m.score[1]; f.htries = m.ts[0].tries; f.atries = m.ts[1].tries; f.played = true;

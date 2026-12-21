@@ -14,6 +14,9 @@ import { Pitch } from './render/pitch';
 import * as H from './ui/h';
 
 const SAVE = 'rugbyManager.save';
+const LIVE_SAVE = 'rugbyManager.live'; // partido en vivo en curso, para retomarlo si la página se recarga
+type LiveAction = { step: number; a: 'sub'; slot: number; pid: number } | { step: number; a: 'tac'; k: string; v: string };
+interface LiveSave { fid: number; comp: string; seed: number; steps: number; actions: LiveAction[]; kind: 'career' | 'free'; speed: number }
 const $ = (s: string) => document.querySelector(s) as HTMLElement;
 const store = {
   get(k: string) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -24,6 +27,7 @@ type Screen = 'start' | 'setup' | 'career' | 'free' | 'prep' | 'live' | 'summary
 interface Live {
   m: Match; comp: CompState; f: Fixture; pitch: Pitch | null; queue: MEvent[]; speed: number; paused: boolean; user: number;
   tab: 'feed' | 'stats' | 'teams' | 'tactics'; finished: boolean; subOut: number | null; cur: MEvent | null; until: number; onDone: (m: Match) => void;
+  seed: number; steps: number; actions: LiveAction[]; kind: 'career' | 'free'; resumed: boolean;
 }
 const TACTIC_OPTS: { k: keyof Tactics; n: string; o: [string, string][] }[] = [
   { k: 'style', n: 'Estilo de ataque', o: [['forwards', 'Con los forwards'], ['balanced', 'Equilibrado'], ['expansive', 'Expansivo']] },
@@ -380,11 +384,44 @@ class App {
       <div class="card"><h3>${H.esc(TEAM[opp].short)} ${H.ovrTag(w.teamStrength(opp))}</h3>${list(theirs)}</div></div>
       <div class="card" style="margin-top:12px"><h3>Táctica para este partido</h3>${TACTIC_OPTS.map(o => `<div class="spread"><b class="small">${o.n}</b><div class="opt" style="margin:4px 0">${o.o.map(([v, n]) => `<button class="${(w.s.clubs[c.team].tactics as any)[o.k] === v ? 'on' : ''}" data-a="tactic" data-k="${o.k}" data-v="${v}">${n}</button>`).join('')}</div></div>`).join('')}</div></div>`;
   }
-  startLive(comp: CompState, f: Fixture, userTeam: string | null, onDone: (m: Match) => void) {
+  startLive(comp: CompState, f: Fixture, userTeam: string | null, onDone: (m: Match) => void, kind: 'career' | 'free' = 'free', resume?: LiveSave) {
     const w = this.w!;
-    const m = w.newMatch(comp, f);
-    this.live = { m, comp, f, pitch: null, queue: [], speed: 1, paused: false, user: userTeam === f.home ? 0 : userTeam === f.away ? 1 : -1, tab: 'feed', finished: false, subOut: null, cur: null, until: 0, onDone };
+    const seed = resume?.seed ?? w.rng.int(1e9);
+    const m = w.newMatch(comp, f, undefined, undefined, seed);
+    const user = userTeam === f.home ? 0 : userTeam === f.away ? 1 : -1;
+    const actions = resume?.actions ?? []; let steps = 0;
+    // retomar: se vuelve a jugar igual hasta donde quedó (mismo seed y mismos cambios del usuario)
+    if (resume) for (let s = 0; s < resume.steps && !m.done; s++) { for (const ac of actions.filter(x => x.step === s)) this.applyLiveAction(m, user, ac); m.step(); steps++; }
+    this.live = { m, comp, f, pitch: null, queue: [], speed: resume?.speed ?? 1, paused: false, user, tab: 'feed', finished: false, subOut: null, cur: null, until: 0, onDone, seed, steps, actions, kind, resumed: !!resume };
+    this.saveLive();
     this.screen = 'live'; this.render();
+  }
+  applyLiveAction(m: Match, user: number, ac: LiveAction) {
+    if (user < 0) return; const sd = m.s[user];
+    if (ac.a === 'sub') { const p = sd.bench.find(x => x.id === ac.pid); if (p && !sd.used.has(p.id)) { m.swap(sd, user, ac.slot, p, false); m.rerate(); } }
+    else (sd.inp.tactics as any)[ac.k] = ac.v;
+  }
+  saveLive() {
+    const L = this.live; if (!L) return;
+    const data: LiveSave = { fid: L.f.id, comp: L.comp.id, seed: L.seed, steps: L.steps, actions: L.actions, kind: L.kind, speed: L.speed };
+    store.set(LIVE_SAVE, JSON.stringify(data));
+  }
+  /** Si quedó un partido en vivo a medias (por ejemplo, se recargó la página), lo retoma */
+  resumeLive(): boolean {
+    const raw = store.get(LIVE_SAVE); const w = this.w; if (!raw || !w) return false;
+    let ls: LiveSave; try { ls = JSON.parse(raw); } catch { store.del(LIVE_SAVE); return false; }
+    const comp = w.allComps().find(c => c.id === ls.comp); const f = comp?.fixtures.find(x => x.id === ls.fid);
+    if (!comp || !f || f.played) { store.del(LIVE_SAVE); return false; }
+    if (ls.kind === 'career' && w.s.mode === 'career') { this.prep = { comp, f }; this.startLive(comp, f, career(w).team, m => this.afterUserMatch(m), 'career', ls); }
+    else this.startLive(comp, f, w.s.mode === 'career' ? career(w).team : null, m => this.freeLiveDone(comp, f, m), 'free', ls);
+    this.toast(`Retomamos el partido donde quedó (minuto ${Math.floor(this.live!.m.t / 60)}).`);
+    return true;
+  }
+  freeLiveDone(comp: CompState, f: Fixture, m: Match) {
+    const w = this.w!;
+    w.playFixture(comp, f, m);
+    if (comp.id.startsWith('custom')) { const cur = f.week; if (comp.fixtures.filter(x => x.week === cur).every(x => x.played)) { w.ensureStage(comp, cur + 1); w.checkChampion(comp); } }
+    this.summary = { m, f, comp, others: [] }; this.live = null; this.save(); this.screen = 'summary'; this.render();
   }
   liveView(): string {
     const L = this.live!; const m = L.m; const [a, b] = m.s;
@@ -405,7 +442,10 @@ class App {
     const L = this.live!;
     const cv = document.getElementById('pitch') as HTMLCanvasElement;
     L.pitch = new Pitch(cv, L.m);
-    for (const e of L.m.events) L.queue.push(e);
+    if (L.resumed && L.m.events.length) {
+      const last = L.m.events[L.m.events.length - 1]; L.pitch.setEvent(last, L.m, performance.now() - 1e6, 1);
+      $('#lvClock').textContent = `${Math.floor(Math.min(last.t / 60, 100))}'`;
+    } else for (const e of L.m.events) L.queue.push(e);
     this.renderLivePanel();
     const loop = (now: number) => {
       if (!this.live || this.screen !== 'live') return;
@@ -421,7 +461,8 @@ class App {
     if (L.cur && now < L.until) return;
     if (!L.queue.length) {
       if (L.m.done) { if (!L.finished) this.finishLive(); return; }
-      L.queue.push(...L.m.step());
+      L.queue.push(...L.m.step()); L.steps++;
+      if (L.steps % 4 === 0 || L.m.done) this.saveLive();
       if (!L.queue.length) return;
     }
     const e = L.queue.shift()!; L.cur = e;
@@ -556,14 +597,14 @@ class App {
     const a = el.dataset.a!, id = el.dataset.id!; const w = this.w;
     switch (a) {
       case 'home': this.w = null; this.screen = 'start'; this.closeModal(); this.render(); return;
-      case 'continue': if (this.load()) { this.screen = this.w!.s.mode === 'career' ? 'career' : 'free'; this.tab = 'home'; this.compSel = null; this.render(); } return;
+      case 'continue': if (this.load()) { this.screen = this.w!.s.mode === 'career' ? 'career' : 'free'; this.tab = 'home'; this.compSel = null; if (!this.resumeLive()) this.render(); } return;
       case 'newCareer': this.screen = 'setup'; this.setupTeam = null; this.render(); return;
-      case 'newFree': this.w = createWorld(Math.floor(Math.random() * 1e9)); this.w.s.mode = 'free'; this.compSel = null; this.screen = 'free'; this.save(); this.render(); return;
+      case 'newFree': store.del(LIVE_SAVE); this.w = createWorld(Math.floor(Math.random() * 1e9)); this.w.s.mode = 'free'; this.compSel = null; this.screen = 'free'; this.save(); this.render(); return;
       case 'help': this.modal(HELP); return;
       case 'closeModal': this.closeModal(); return;
       case 'setupComp': this.setupComp = id; this.setupTeam = null; this.render(); return;
       case 'setupTeam': this.setupTeam = id; this.render(); return;
-      case 'startCareer': {
+      case 'startCareer': { store.del(LIVE_SAVE);
         const nm = (document.getElementById('mgrName') as HTMLInputElement)?.value.trim() || 'Entrenador';
         this.w = createWorld(Math.floor(Math.random() * 1e9)); newCareer(this.w, this.setupTeam!, nm);
         this.w.news(`${nm} asume como nuevo entrenador de ${TEAM[this.setupTeam!].name}.`, 'board', this.setupTeam!);
@@ -598,7 +639,7 @@ class App {
       case 'searchMarket': this.render(); return;
       case 'sponsor': { const c = career(w!); c.sponsor = { ...c.sponsorOffers[+id] }; w!.news(`Firmaste con ${c.sponsor.name} como sponsor principal.`, 'good', c.team); this.save(); this.render(); return; }
       case 'upgrade': { const msg = startUpgrade(w!, id as Infra); if (msg) this.toast(msg, true); else this.save(); this.render(); return; }
-      case 'playLive': { const { comp, f } = this.prep!; this.startLive(comp, f, career(w!).team, m => this.afterUserMatch(m)); return; }
+      case 'playLive': { const { comp, f } = this.prep!; this.startLive(comp, f, career(w!).team, m => this.afterUserMatch(m), 'career'); return; }
       case 'playQuick': { const { comp, f } = this.prep!; const m = w!.playFixture(comp, f); this.afterUserMatch(m); return; }
       case 'summaryBack': {
         this.summary = null;
@@ -619,11 +660,7 @@ class App {
       // modo libre
       case 'watch': {
         const f = w!.allComps().flatMap(c => c.fixtures.map(x => ({ c, x }))).find(o => o.x.id === +id); if (!f) return;
-        this.startLive(f.c, f.x, w!.s.mode === 'career' ? career(w!).team : null, m => {
-          w!.playFixture(f.c, f.x, m);
-          if (f.c.id.startsWith('custom')) { const cur = f.x.week; if (f.c.fixtures.filter(x => x.week === cur).every(x => x.played)) { w!.ensureStage(f.c, cur + 1); w!.checkChampion(f.c); } }
-          this.summary = { m, f: f.x, comp: f.c, others: [] }; this.live = null; this.save(); this.screen = 'summary'; this.render();
-        });
+        this.startLive(f.c, f.x, w!.s.mode === 'career' ? career(w!).team : null, m => this.freeLiveDone(f.c, f.x, m), 'free');
         return;
       }
       case 'freeWeek': { const r = this.finishWeek(); this.save(); if (r === 'season-end') this.toast('Terminó la temporada'); this.render(); return; }
@@ -644,17 +681,17 @@ class App {
       case 'customAll': { const c = w!.allComps().find(x => x.id === id)!; let g = 0; while (w!.playCustomRound(c) && g++ < 100) { /* */ } this.save(); this.render(); return; }
       // en vivo
       case 'lvPause': { const L = this.live!; L.paused = !L.paused; el.textContent = L.paused ? '▶ Seguir' : '⏸ Pausa'; return; }
-      case 'lvSpeed': { const L = this.live!; L.speed = +id; document.querySelectorAll('[data-a="lvSpeed"]').forEach(b => b.classList.toggle('pri', (b as HTMLElement).dataset.id === id)); return; }
+      case 'lvSpeed': { const L = this.live!; L.speed = +id; this.saveLive(); document.querySelectorAll('[data-a="lvSpeed"]').forEach(b => b.classList.toggle('pri', (b as HTMLElement).dataset.id === id)); return; }
       case 'lvEnd': { const L = this.live!; L.m.simulate(); L.queue = []; $('#lvScore').textContent = `${L.m.score[0]} - ${L.m.score[1]}`; $('#lvClock').textContent = 'Final'; this.renderLivePanel(); this.finishLive(); return; }
       case 'lvTab': this.live!.tab = id as any; document.querySelectorAll('[data-a="lvTab"]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.id === id)); this.renderLivePanel(); return;
-      case 'lvFinish': { const L = this.live!; L.onDone(L.m); return; }
+      case 'lvFinish': { const L = this.live!; store.del(LIVE_SAVE); L.onDone(L.m); return; }
       case 'lvOut': { const L = this.live!; L.subOut = +id; this.renderLivePanel(); return; }
       case 'lvIn': {
         const L = this.live!; if (L.subOut == null) return; const sd = L.m.s[L.user]; const p = sd.bench.find(x => x.id === +id);
-        if (p && !sd.used.has(p.id)) { L.m.swap(sd, L.user, L.subOut, p, false); L.m.rerate(); L.subOut = null; this.renderLivePanel(); this.toast(`Entra ${p.ln}`); }
+        if (p && !sd.used.has(p.id)) { L.actions.push({ step: L.steps, a: 'sub', slot: L.subOut, pid: p.id }); L.m.swap(sd, L.user, L.subOut, p, false); L.m.rerate(); L.subOut = null; this.saveLive(); this.renderLivePanel(); this.toast(`Entra ${p.ln}`); }
         return;
       }
-      case 'lvTactic': { const L = this.live!; (L.m.s[L.user].inp.tactics as any)[el.dataset.k!] = el.dataset.v; this.renderLivePanel(); return; }
+      case 'lvTactic': { const L = this.live!; (L.m.s[L.user].inp.tactics as any)[el.dataset.k!] = el.dataset.v; L.actions.push({ step: L.steps, a: 'tac', k: el.dataset.k!, v: el.dataset.v! }); this.saveLive(); this.renderLivePanel(); return; }
     }
   }
   onChange(e: Event) {
