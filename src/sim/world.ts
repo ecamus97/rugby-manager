@@ -676,7 +676,7 @@ export class World {
     const c = this.blankComp(def, this.s.year, [ninth, s2.runnerUp], def.weeks(this.s.year)!);
     this.addFix(c, 'Repechaje', 1, this.s.week, ninth, s2.runnerUp);
     this.s.comps.push(c);
-    this.news(`Repechaje del Top 10: ${TEAM[ninth].name} (9° del Top 10) recibe a ${TEAM[s2.runnerUp].name} (finalista de la Segunda Nacional).`, 'info', ninth);
+    this.news(`Repechaje del Top 10: ${TEAM[ninth].name} (9° del Top 10) recibe a ${TEAM[s2.runnerUp].name} (2° de la Segunda Nacional).`, 'info', ninth);
   }
   finalizeRwc(y: number) {
     const list = [...new Set(this.s.rwc.direct)];
@@ -825,18 +825,18 @@ function snake<T>(arr: T[], n: number): T[][] {
   return out;
 }
 export function roundRobin(teams: string[], legs: 1 | 2, rng: RNG): [string, string][][] {
+  // método clásico (Berger): el fijo alterna local y visita, y los demás pares también, así nadie encadena muchos partidos iguales
   const t = rng.shuffle(teams.slice()); if (t.length % 2) t.push('BYE');
-  const n = t.length; const rounds: [string, string][][] = [];
-  const arr = t.slice();
-  for (let r = 0; r < n - 1; r++) {
+  const n = t.length, m = n - 1; const rounds: [string, string][][] = [];
+  for (let r = 0; r < m; r++) {
     const pairs: [string, string][] = [];
-    for (let i = 0; i < n / 2; i++) {
-      const a = arr[i], b = arr[n - 1 - i];
-      if (a === 'BYE' || b === 'BYE') continue;
-      pairs.push((r + i) % 2 === 0 ? [a, b] : [b, a]);
+    const push = (a: string, b: string) => { if (a !== 'BYE' && b !== 'BYE') pairs.push([a, b]); };
+    push(...(r % 2 === 0 ? [t[r], t[m]] : [t[m], t[r]]) as [string, string]);
+    for (let k = 1; k < n / 2; k++) {
+      const a = t[(r + k) % m], b = t[(r - k + m) % m];
+      push(...(k % 2 === 1 ? [a, b] : [b, a]) as [string, string]);
     }
     rounds.push(pairs);
-    arr.splice(1, 0, arr.pop()!);
   }
   if (legs === 2) { const back = rounds.map(r => r.map(([a, b]) => [b, a] as [string, string])); return [...rounds, ...back]; }
   return rounds;
