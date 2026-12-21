@@ -10,7 +10,8 @@ export interface TStat { poss: number; terr: number; tkl: number; mt: number; ca
 export interface MEvent {
   t: number; kind: string; team: number; x0: number; x1: number; y: number; y0?: number; text: string; big?: boolean; score: [number, number]; pid?: number; dur: number;
   half: number; sub?: string; who?: number; carry?: number; tackler?: number;
-  pen?: boolean; // la patada sale de la marca del penal
+  pen?: boolean;
+  nums?: number[][]; // número de camiseta en cada puesto, por equipo // la patada sale de la marca del penal
   play?: string; // tipo de jugada en las fases: pod, pick, tip, line, skip, loop, crash, switch, blind, snipe
   cards?: { y: [number, number][]; r: number[] }[]; // por equipo: amarillas [puesto, minutos que faltan] y rojas
 }
@@ -37,6 +38,8 @@ class Side {
   energy = new Map<number, number>(); binned: { slot: number; until: number; p: Player }[] = []; red = new Set<number>();
   subsMade = 0; r = { scrum: 0, lineout: 0, brk: 0, carry: 0, attack: 0, defense: 0, kick: 0, dis: 0, n: 15 };
   pens22 = 0; day = 0;
+  subAt: number[] = []; noAuto = false; // minuto planeado para cada suplente
+  temp: { slot: number; p: Player; sub: Player; until: number }[] = []; // reemplazos temporales (evaluación de conmoción, sangre)
   constructor(inp: SideInput) {
     this.inp = inp;
     this.field = inp.players.slice(0, 15);
@@ -95,6 +98,12 @@ export class Match {
     this.knockout = !!opts.knockout; this.neutral = !!opts.neutral;
     // el 'día' de cada equipo: a veces sale todo y a veces nada
     this.s[0].day = this.rng.range(-5, 5); this.s[1].day = this.rng.range(-5, 5);
+    // cada suplente tiene un minuto planeado repartido en el segundo tiempo (según la política del banco)
+    const base = [48, 50, 53, 55, 58, 60, 62, 64];
+    for (const sd of this.s) {
+      const pol = sd.inp.tactics.bench; const shift = pol === 'early' ? -5 : pol === 'late' ? 6 : 0;
+      sd.subAt = base.map(b => Math.round(b + shift + this.rng.range(-4, 9)));
+    }
     const ts = (): TStat => ({ poss: 0, terr: 0, tkl: 0, mt: 0, car: 0, m: 0, lb: 0, to: 0, pc: 0, scrW: 0, scrL: 0, loW: 0, loL: 0, tries: 0, conv: 0, pens: 0, dg: 0, yc: 0, rc: 0, kicks: 0 });
     this.ts = [ts(), ts()];
     for (const sd of this.s) sd.inp.players.forEach((p, i) => this.ps.set(p.id, { tries: 0, conv: 0, pens: 0, dg: 0, pts: 0, tkl: 0, mt: 0, car: 0, m: 0, lb: 0, to: 0, pc: 0, yc: 0, rc: 0, mins: 0, on: i < 15 ? 0 : -1, off: -1, inj: false }));
@@ -110,9 +119,11 @@ export class Match {
   advance(m: number, team = this.poss) { this.x = clamp(this.x + (team === 0 ? m : -m), -2, 102); }
   minute() { return Math.floor(this.t / 60); }
   rerate() { this.s[0].rate(!this.neutral); this.s[1].rate(false); }
+  /** Número de camiseta de quien está en cada puesto (los suplentes llevan del 16 al 23) */
+  jerseys(sd: Side): number[] { return sd.field.map((p, slot) => (p ? sd.inp.players.indexOf(p) + 1 : slot + 1)); }
   emit(kind: string, team: number, x0: number, x1: number, text: string, dur: number, extra: Partial<MEvent> = {}) {
     const cards = this.s.map(sd => ({ y: sd.binned.map(b => [b.slot, Math.max(1, Math.ceil((b.until - this.t) / 60))] as [number, number]), r: [...sd.red] }));
-    const e: MEvent = { t: this.t, kind, team, x0, x1, y: this.y, text, score: [this.score[0], this.score[1]], dur, half: this.half, cards, ...extra };
+    const e: MEvent = { t: this.t, kind, team, x0, x1, y: this.y, text, score: [this.score[0], this.score[1]], dur, half: this.half, cards, nums: this.s.map(sd => this.jerseys(sd)), ...extra };
     this.events.push(e); this.out.push(e);
   }
   private out: MEvent[] = [];
@@ -140,31 +151,44 @@ export class Match {
       const back = sd.binned.filter(b => b.until <= this.t);
       if (back.length) { sd.binned = sd.binned.filter(b => b.until > this.t); for (const b of back) this.emit('info', this.s.indexOf(sd), this.x, this.x, `${b.p.ln} vuelve a la cancha tras cumplir los 10 minutos de amarilla.`, 0.6); this.rerate(); }
     }
-    if (Math.floor(before / 600) !== Math.floor(this.t / 600)) { this.subs(); this.rerate(); }
+    // vuelven los reemplazados temporalmente
+    for (const sd of this.s) {
+      const ti = this.s.indexOf(sd);
+      for (const tp of sd.temp.filter(x => x.until <= this.t)) {
+        sd.temp = sd.temp.filter(x => x !== tp);
+        if (sd.field[tp.slot] !== tp.sub) continue;
+        sd.field[tp.slot] = tp.p; const so = this.ps.get(tp.p.id)!; so.off = -1; this.ps.get(tp.sub.id)!.off = this.t;
+        this.emit('sub', ti, this.x, this.x, `${tp.p.ln} supera la evaluación y vuelve a la cancha por ${tp.sub.ln}.`, 0.6);
+        this.rerate();
+      }
+    }
+    if (Math.floor(before / 60) !== Math.floor(this.t / 60)) { if (this.subs()) this.rerate(); }
+    if (Math.floor(before / 600) !== Math.floor(this.t / 600)) this.rerate();
   }
 
   // ---------- cambios ----------
-  subs() {
-    const min = this.t / 60;
+  /** Cambios: cada suplente entra cerca de su minuto planeado (o antes si el titular está muy cansado). Devuelve si hubo alguno. */
+  subs(): boolean {
+    const min = this.t / 60; let any = false;
+    if (min < 40) return false;
     this.s.forEach((sd, ti) => {
-      const pol = sd.inp.tactics.bench;
-      const frontAt = pol === 'early' ? 44 : pol === 'late' ? 60 : 50, restAt = pol === 'early' ? 50 : pol === 'late' ? 68 : 58;
+      if (sd.noAuto) return;
       const plan: [number, number[]][] = [[15, [1]], [16, [0]], [17, [2]], [18, [3, 4]], [19, [5, 6, 7]], [20, [8]], [21, [9, 11, 12]], [22, [10, 13, 14, 11, 12]]];
       for (const [bi, slots] of plan) {
         const b = sd.bench[bi - 15]; if (!b || sd.used.has(b.id)) continue;
-        const front = bi <= 17;
-        const due = min >= (front ? frontAt : restAt) + (bi - 15) * 1.5;
+        const due = min >= (sd.subAt[bi - 15] ?? 60);
         // elegir al más cansado entre los puestos que cubre
         let target = -1, low = 101;
         for (const sl of slots) {
-          const p = sd.field[sl]; if (!p || sd.red.has(sl) || sd.binned.some(x => x.slot === sl)) continue;
+          const p = sd.field[sl]; if (!p || sd.red.has(sl) || sd.binned.some(x => x.slot === sl) || sd.temp.some(x => x.slot === sl)) continue;
           const e = sd.energy.get(p.id)!; if (e < low) { low = e; target = sl; }
         }
         if (target < 0) continue;
-        if (!due && low > 35) continue;
-        this.swap(sd, ti, target, b, false);
+        if (!due && !(low < 30 && min >= 45)) continue;
+        this.swap(sd, ti, target, b, false); any = true;
       }
     });
+    return any;
   }
   swap(sd: Side, ti: number, slot: number, b: Player, injury: boolean) {
     const out = sd.field[slot]; if (!out) return;
@@ -172,13 +196,23 @@ export class Match {
     const so = this.ps.get(out.id)!; so.off = this.t; const sb = this.ps.get(b.id)!; sb.on = this.t;
     if (!injury) this.emit('sub', ti, this.x, this.x, `Cambio en ${sd.inp.short}: entra ${b.ln} por ${out.ln}.`, 0.5);
   }
-  injury(sd: Side, ti: number) {
+  injury(sd: Side, ti: number, forceTemp = false) {
     const on = sd.onField(); if (!on.length) return;
-    const o = this.rng.pick(on); const st = this.ps.get(o.p.id)!; st.inj = true;
+    const o = this.rng.pick(on); const st = this.ps.get(o.p.id)!;
+    const temporary = (forceTemp || this.rng.chance(0.35)) && !sd.temp.some(x => x.slot === o.slot);
     // buscar suplente del mismo grupo
     const fwd = o.slot <= 7;
     const cand = sd.bench.find(b => !sd.used.has(b.id) && (fwd ? ['P', 'H', 'L', 'F', 'N'].includes(b.pos) : !['P', 'H', 'L', 'F', 'N'].includes(b.pos)) && (o.slot > 2 || b.pos === SLOT_POS[o.slot]))
       || sd.bench.find(b => !sd.used.has(b.id));
+    if (cand && temporary) {
+      // reemplazo temporal: evaluación de conmoción (HIA) o corte con sangre, ~10 minutos
+      const hia = this.rng.chance(0.6); const fails = hia && this.rng.chance(0.3);
+      this.swap(sd, ti, o.slot, cand, true);
+      if (fails) { st.inj = true; this.emit('injury', ti, this.x, this.x, `${o.p.ln} sale a evaluación de conmoción y no la supera. Entra ${cand.ln}.`, 1, { big: true }); }
+      else { sd.temp.push({ slot: o.slot, p: o.p, sub: cand, until: this.t + (hia ? 720 : 480) }); this.emit('injury', ti, this.x, this.x, `${o.p.ln} sale ${hia ? 'a evaluación de conmoción' : 'por un corte con sangre'}. Entra ${cand.ln} temporalmente.`, 1, { big: true }); }
+      this.rerate(); return;
+    }
+    st.inj = true;
     if (cand) { this.swap(sd, ti, o.slot, cand, true); this.emit('injury', ti, this.x, this.x, `${o.p.ln} sale lesionado. Entra ${cand.ln}.`, 1, { big: true }); }
     else { this.emit('injury', ti, this.x, this.x, `${o.p.ln} se lesiona y ${sd.inp.short} no tiene cambios: sigue con uno menos.`, 1, { big: true }); sd.red.add(o.slot); }
     this.rerate();
@@ -295,7 +329,8 @@ export class Match {
     const cs = this.st(carrier?.p), tks = this.st(tackler?.p);
     if (cs) cs.car++; this.ts[a].car++;
     if (tks) tks.tkl++; this.ts[1 - a].tkl++;
-    if (this.rng.chance(0.0018)) { this.injury(this.rng.chance(0.5) ? A : D, this.rng.chance(0.5) ? a : 1 - a); }
+    if (this.rng.chance(0.0018)) { const h = this.rng.chance(0.5); this.injury(h ? A : D, h ? a : 1 - a); }
+    else if (this.rng.chance(0.0022)) { const h = this.rng.chance(0.5); this.injury(h ? A : D, h ? a : 1 - a, true); }
     const r = this.rng.next();
     let acc = 0;
     const x0 = this.x; const y0 = this.y;

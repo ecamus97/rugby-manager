@@ -27,6 +27,7 @@ export class Pitch {
   last: Pt = { x: 50, y: 35 };
   absent: [Set<number>, Set<number>] = [new Set(), new Set()];
   cards: MEvent['cards'] = undefined;
+  nums: number[][] | undefined;
 
   constructor(cv: HTMLCanvasElement, m: Match) {
     this.cv = cv; this.ctx = cv.getContext('2d')!;
@@ -147,7 +148,7 @@ export class Pitch {
       if (out[t].has(i) && !d.off) { const p = d.keys[0]; d.keys.push({ t: T(0.9), x: 50 + (t === 0 ? -3 : 3), y: p.y < 35 ? -3 : 73 }); d.off = T(0.9); }
       else if (!out[t].has(i) && d.off) { d.off = 0; d.keys = [{ t: now, x: 50 + (t === 0 ? -3 : 3), y: -3 }]; }
     }
-    this.absent = out; this.cards = e.cards;
+    this.absent = out; this.cards = e.cards; if (e.nums) this.nums = e.nums;
     const go = (t: number, i: number, f: number, p: Pt) => { if (!out[t].has(i)) this.dots[t][i].keys.push({ t: T(f), x: clampX(p.x), y: clampY(p.y) }); };
     const all = (lay: Pt[][], f: number, skip: Set<string> = new Set()) => { for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) if (!skip.has(t + ':' + i)) go(t, i, f, lay[t][i]); };
     const cur = (t: number, i: number) => { const k = this.dots[t][i].keys; return k[k.length - 1]; };
@@ -507,12 +508,13 @@ export class Pitch {
         c.fill();
         c.lineWidth = b.holder && b.holder[0] === t && b.holder[1] === i ? 2.6 : 1.5;
         c.strokeStyle = b.holder && b.holder[0] === t && b.holder[1] === i ? '#ffe14d' : this.colors[t * 2 + 1]; c.stroke();
-        if (r >= 6.5) { c.fillStyle = contrast(this.colors[t * 2]); c.font = `bold ${Math.round(r)}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), px, py + 0.5); }
+        if (r >= 6.5) { c.fillStyle = contrast(this.colors[t * 2]); c.font = `bold ${Math.round(r)}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(this.nums?.[t]?.[i] ?? i + 1), px, py + 0.5); }
       }
     }
     // tarjetas: quién está afuera y cuánto le falta
     if (this.cards) this.cards.forEach((cd, t) => {
-      const items = [...cd.y.map(([sl, m]) => ({ sl, txt: `${sl + 1} · ${m}'`, col: '#f1c40f' })), ...cd.r.map(sl => ({ sl, txt: `${sl + 1}`, col: '#e74c3c' }))];
+      const jn = (sl: number) => this.nums?.[t]?.[sl] ?? sl + 1;
+      const items = [...cd.y.map(([sl, m]) => ({ sl, txt: `${jn(sl)} · ${m}'`, col: '#f1c40f' })), ...cd.r.map(sl => ({ sl, txt: `${jn(sl)}`, col: '#e74c3c' }))];
       items.forEach((it, n) => {
         const right = t === 1; const x = right ? this.w - 8 - (n + 1) * 62 : 8 + n * 62, y = 6;
         c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x, y, 58, 18);
