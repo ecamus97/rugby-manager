@@ -4,7 +4,7 @@ import { type Player, type Tactics, type Pos, SLOT_POS } from './types';
 import { RNG } from './rng';
 import { matchOvr } from './players';
 
-export interface SideInput { team: string; name: string; short: string; color: string; color2: string; players: Player[]; tactics: Tactics }
+export interface SideInput { team: string; name: string; short: string; color: string; color2: string; players: Player[]; tactics: Tactics; boost?: number }
 export interface PStat { tries: number; conv: number; pens: number; dg: number; pts: number; tkl: number; mt: number; car: number; m: number; lb: number; to: number; pc: number; yc: number; rc: number; mins: number; on: number; off: number; inj: boolean }
 export interface TStat { poss: number; terr: number; tkl: number; mt: number; car: number; m: number; lb: number; to: number; pc: number; scrW: number; scrL: number; loW: number; loL: number; tries: number; conv: number; pens: number; dg: number; yc: number; rc: number; kicks: number }
 export interface MEvent {
@@ -76,7 +76,7 @@ class Side {
     r.kick = this.avg([9], 'kck') * 0.6 + this.avg([8], 'kck') * 0.25 + this.avg([14], 'kck') * 0.15;
     r.dis = this.avg([...F, ...B], 'dis');
     r.n = this.onField().length;
-    for (const k of ['scrum', 'lineout', 'brk', 'carry', 'attack', 'defense'] as const) { if (home) r[k] *= 1.012; r[k] += this.day; }
+    for (const k of ['scrum', 'lineout', 'brk', 'carry', 'attack', 'defense'] as const) { if (home) r[k] *= 1.012; r[k] += this.day + (this.inp.boost || 0); }
   }
   goalKicker(): { p: Player; slot: number } | null {
     const on = this.onField(); if (!on.length) return null;

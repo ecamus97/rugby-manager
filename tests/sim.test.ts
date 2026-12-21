@@ -150,3 +150,30 @@ describe('Mundial cada 4 años y clasificación', () => {
     void rk;
   }, 90000);
 });
+
+describe('Carrera con selección', () => {
+  it('club + selección: presupuesto, juveniles, convocatoria propia y objetivos', async () => {
+    const { newCareer, career, careerWeek, careerSeasonEnd, newSeasonCareer, isMine, trainMul, trainFocus } = await import('../src/sim/career');
+    const w = createWorld(21); newCareer(w, 'tou', 'Test', 'ARG');
+    const n = career(w).nation!;
+    expect(n.youth.length).toBeGreaterThan(0);
+    const youth = n.youth.map(y => w.p(y.pid));
+    expect(youth.every(p => p && p.nat === 'ARG')).toBe(true);
+    // convocatoria elegida por el usuario se respeta
+    const lu = w.nationPicked('ARG').map(p => p.id); const alt = w.nationPool('ARG').find(p => !lu.includes(p.id) && w.available(p, true))!;
+    lu[9] = alt.id; w.s.clubs['ARG'].lineup = lu;
+    expect(w.nationLineup('ARG')[9].id).toBe(alt.id);
+    let natGames = 0;
+    for (let i = 0; i < 60; i++) {
+      w.prepareWeek();
+      for (const x of w.fixturesOfWeek()) if (isMine(w, x.f) && (x.f.home === 'ARG' || x.f.away === 'ARG')) { natGames++; expect(w.s.callups['ARG']).toContain(alt.id); }
+      w.simulateWeek(); careerWeek(w);
+      if (w.endWeek(t => trainMul(w, t), t => trainFocus(w, t)) === 'season-end') break;
+    }
+    expect(natGames).toBeGreaterThan(5);
+    careerSeasonEnd(w);
+    expect(n.seasons.length).toBe(1);
+    w.endSeason(); newSeasonCareer(w);
+    expect(career(w).nation?.objectives.length ?? 1).toBeGreaterThan(0);
+  }, 90000);
+});

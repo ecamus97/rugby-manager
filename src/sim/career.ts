@@ -4,6 +4,7 @@ import { COMP, COMPS, TRANSFER_WEEKS } from '../data/competitions';
 import type { World, CompState } from './world';
 import { ovr, value, baseWage, fullName } from './players';
 import type { Player, AttrKey, Pos } from './types';
+import { newNation, nationNewSeason, nationWeek, nationSeasonEnd, type NationCareer } from './nation';
 
 export type Infra = 'stadium' | 'training' | 'academy' | 'medical';
 export const INFRA_NAME: Record<Infra, string> = { stadium: 'Estadio', training: 'Centro de entrenamiento', academy: 'Academia', medical: 'Departamento médico' };
@@ -23,6 +24,7 @@ export interface CareerState {
   sponsor: Sponsor | null; sponsorOffers: Sponsor[]; objectives: Objective[]; upgrades: { kind: Infra; weeks: number; total: number }[];
   offers: Offer[]; shortlist: number[]; ledger: FinanceLine[]; season: Record<string, number>; seasons: { year: number; pos: string; trophies: string[]; profit: number; board: number }[];
   fired: boolean; wins: number; losses: number;
+  nation?: NationCareer | null; // selección que también dirige (opcional)
 }
 
 export const TRAIN_FOCUS: Record<Training['focus'], { n: string; attrs: AttrKey[] | null }> = {
@@ -40,12 +42,13 @@ export const wageBill = (w: World, team: string) => w.squad(team).reduce((a, p) 
 
 const SPONSOR_NAMES = ['Banco Austral', 'Cervecería del Puerto', 'AeroSur', 'Telecom Andina', 'Seguros Atlántico', 'Minera Cordillera', 'Energía Verde', 'Vinos del Valle', 'Naviera Patagonia', 'Autos Cóndor', 'Retail Mundial', 'Café Montaña'];
 
-export function newCareer(w: World, team: string, manager: string): CareerState {
+export function newCareer(w: World, team: string, manager: string, nation: string | null = null): CareerState {
   const c: CareerState = {
     team, manager, startYear: w.s.year, training: { intensity: 'normal', focus: 'general' }, board: 60, ticket: 35,
     sponsor: null, sponsorOffers: [], objectives: [], upgrades: [], offers: [], shortlist: [], ledger: [], season: {}, seasons: [],
-    fired: false, wins: 0, losses: 0,
+    fired: false, wins: 0, losses: 0, nation: null,
   };
+  if (nation) c.nation = newNation(w, nation);
   w.s.mode = 'career'; w.s.career = c;
   newSeasonCareer(w);
   return c;
@@ -64,6 +67,7 @@ export function newSeasonCareer(w: World) {
   if (c.sponsor && c.sponsor.years > 1) { c.sponsor.years--; } else c.sponsor = null;
   c.season = {}; c.wins = 0; c.losses = 0;
   c.objectives = makeObjectives(w);
+  if (c.nation) nationNewSeason(w, c.nation);
 }
 
 function makeObjectives(w: World): Objective[] {
@@ -161,6 +165,7 @@ export function careerWeek(w: World) {
   }
   // deudas
   if (club.cash < -2) { c.board = clamp(c.board - 1.5, 0, 100); if (w.s.week % 4 === 0) w.news('La directiva está preocupada por las deudas del club.', 'board', c.team); }
+  if (c.nation) nationWeek(w, c.nation);
 }
 
 export function careerSeasonEnd(w: World): { pos: string; trophies: string[]; prize: number; obj: Objective[] } {
@@ -193,6 +198,7 @@ export function careerSeasonEnd(w: World): { pos: string; trophies: string[]; pr
   club.cash = r2(club.cash + prize);
   const profit = Object.values(c.season).reduce((a, b) => a + (typeof b === 'number' && !isNaN(b) ? b : 0), 0) - (c.season['asistencia'] || 0) - (c.season['partidosLocal'] || 0) + prize;
   c.seasons.push({ year: w.s.year, pos, trophies, profit: r2(profit), board: Math.round(c.board) });
+  if (c.nation && !nationSeasonEnd(w, c.nation)) c.nation = null;
   if (c.board < 15) { c.fired = true; w.news('La directiva decidió despedirte. Se terminó tu ciclo en el club.', 'board', c.team); }
   // jugadores del usuario con contrato vencido se van
   for (const p of w.squad(c.team)) if (p.contract <= 0) { p.club = null; w.news(`${fullName(p)} terminó su contrato y se fue del club.`, 'transfer', c.team); }
@@ -284,9 +290,15 @@ export function marketSearch(w: World, f: { pos?: Pos | ''; maxFee?: number; fre
     .sort((a, b) => ovr(b) - ovr(a)).slice(0, 80);
 }
 
-export function myFixtures(w: World, team = career(w).team) {
+/** Equipos que dirige el usuario: el club y, si tiene, la selección */
+export function myTeams(w: World): string[] { const c = career(w); return c.nation ? [c.team, c.nation.id] : [c.team]; }
+export function isMine(w: World, f: { home: string; away: string }) { const t = myTeams(w); return t.includes(f.home) || t.includes(f.away); }
+/** El equipo del usuario en ese partido */
+export function mySide(w: World, f: { home: string; away: string }) { const t = myTeams(w); return t.includes(f.home) ? f.home : f.away; }
+export function myFixtures(w: World, team?: string) {
   const out: { comp: CompState; f: import('./types').Fixture }[] = [];
-  for (const cs of w.s.comps) for (const f of cs.fixtures) if (f.home === team || f.away === team) out.push({ comp: cs, f });
+  const teams = team ? [team] : myTeams(w);
+  for (const cs of w.s.comps) for (const f of cs.fixtures) if (teams.includes(f.home) || teams.includes(f.away)) out.push({ comp: cs, f });
   return out.sort((a, b) => a.f.week - b.f.week);
 }
 

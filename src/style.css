@@ -30,6 +30,7 @@ a { color: var(--acc); }
 .grid { display: grid; gap: 12px; }
 .g2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
 .g3 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.g4 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
 .card.click { cursor: pointer; transition: transform 0.1s, border-color 0.1s; }
 .card.click:hover { border-color: rgba(255, 255, 255, 0.25); transform: translateY(-1px); }

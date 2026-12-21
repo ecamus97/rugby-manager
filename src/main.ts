@@ -8,9 +8,10 @@ import { POS_NAME, POSITIONS, SLOT_POS, SLOT_NAME, type Player, type Fixture, ty
 import {
   newCareer, career, newSeasonCareer, careerWeek, careerSeasonEnd, trainMul, trainFocus, leagueOf, wageBill, SALARY_CAP,
   tryBuy, acceptOffer, releasePlayer, renew, renewCost, askingFee, wageDemand, marketSearch, myFixtures, startUpgrade, upgradeCost,
-  INFRA_NAME, INFRA_DESC, TRAIN_FOCUS, canTrade, type Infra, type CareerState,
+  INFRA_NAME, INFRA_DESC, TRAIN_FOCUS, canTrade, isMine, mySide, type Infra, type CareerState,
 } from './sim/career';
 import { Pitch } from './render/pitch';
+import { NINFRA_NAME, NINFRA_DESC, NPROGRAMS, newNation, nationNewSeason, nationUpgradeCost, nationStartUpgrade, grantCost, giveGrant, fedScale, nationBoost, type NInfra, type NProgram } from './sim/nation';
 import * as H from './ui/h';
 
 const SAVE = 'rugbyManager.save';
@@ -43,7 +44,8 @@ class App {
   screen: Screen = 'start';
   tab = 'home';
   compSel: string | null = null; compTab = 'table';
-  setupComp = 'top14'; setupTeam: string | null = null; setupName = 'Esteban';
+  setupComp = 'top14'; setupTeam: string | null = null; setupName = 'Esteban'; setupNation = '';
+  pendingPrep = false;
   live: Live | null = null;
   prep: { comp: CompState; f: Fixture } | null = null;
   summary: { m: Match; f: Fixture; comp: CompState; others: Fixture[] } | null = null;
@@ -114,7 +116,9 @@ class App {
     const sel = this.setupTeam;
     return `<div class="wrap">
       <div class="spread" style="margin:6px 0 14px"><h2>Nueva carrera</h2><button class="btn" data-a="home">← Volver</button></div>
-      <div class="card" style="margin-bottom:12px"><div class="row" style="flex-wrap:wrap"><label class="muted">Tu nombre</label><input id="mgrName" value="${H.esc(this.setupName)}" maxlength="24" style="max-width:220px"/></div></div>
+      <div class="card" style="margin-bottom:12px"><div class="row" style="flex-wrap:wrap;gap:14px"><label class="muted">Tu nombre</label><input id="mgrName" value="${H.esc(this.setupName)}" maxlength="24" style="max-width:220px"/>
+        <label class="muted">Selección (opcional)</label><select data-a="setupNation" style="max-width:260px"><option value="">Solo el club</option>${this.nationOptions(this.setupNation)}</select></div>
+        <p class="muted small" style="margin:6px 0 0">Si eliges una selección, la diriges a la par del club: con su propio presupuesto, infraestructura, juveniles y objetivos de la federación (pestaña País).</p></div>
       <div class="tabs">${comps.map(c => `<button class="${c.id === this.setupComp ? 'on' : ''}" data-a="setupComp" data-id="${c.id}">${c.name}</button>`).join('')}</div>
       <div class="grid g3">${teams.map(id => {
         const t = TEAM[id]; const stars = Math.max(1, Math.min(5, Math.round((t.rep - 55) / 8)));
@@ -122,7 +126,7 @@ class App {
           <div class="row">${H.badge(id, 44)}<div><div class="cond" style="font-size:20px;font-weight:700">${H.esc(t.name)}</div><div class="muted small">${H.esc(t.stadium)} · ${t.cap.toLocaleString('es-CL')}</div></div></div>
           <div class="spread" style="margin-top:8px"><span style="color:var(--acc2)">${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}</span><span class="muted small">${stars >= 4 ? 'Candidato al título' : stars === 3 ? 'Aspirante a playoffs' : 'Objetivo: crecer'}</span></div></div>`;
       }).join('')}</div>
-      <div class="btns" style="margin:16px 0 40px;justify-content:flex-end"><button class="btn pri big" data-a="startCareer" ${sel ? '' : 'disabled'}>${sel ? `Dirigir a ${H.esc(TEAM[sel].name)} →` : 'Elige un club'}</button></div>
+      <div class="btns" style="margin:16px 0 40px;justify-content:flex-end"><button class="btn pri big" data-a="startCareer" ${sel ? '' : 'disabled'}>${sel ? `Dirigir a ${H.esc(TEAM[sel].name)}${this.setupNation ? ` y ${H.esc(TEAM[this.setupNation].name)}` : ''} →` : 'Elige un club'}</button></div>
     </div>`;
   }
 
@@ -133,10 +137,11 @@ class App {
       <div class="grow"></div>
       <span class="stat" title="Caja del club">💰 ${H.money(club.cash)}</span>
       <span class="stat" title="Confianza de la directiva">🏛️ ${Math.round(c.board)}%</span>
+      ${c.nation ? `<span class="stat click" data-a="tab" data-id="nation" title="Selección: presupuesto de la federación y confianza">${H.badge(c.nation.id, 20)} ${H.money(c.nation.budget)} · ${Math.round(c.nation.board)}%</span>` : ''}
       ${TRANSFER_WEEKS(w.s.week) ? '<span class="stat" title="Libro de pases abierto">🔓 Pases</span>' : ''}
       <button class="btn pri" data-a="advance">${this.nextLabel()}</button>
       <button class="btn sm" data-a="menu">☰</button></div>
-      <div class="nav">${[['home', 'Inicio'], ['squad', 'Plantel'], ['tactics', 'Táctica'], ['training', 'Entrenamiento'], ['calendar', 'Calendario'], ['comps', 'Competencias'], ['market', 'Fichajes'], ['finance', 'Finanzas'], ['club', 'Club']].map(([k, n]) => `<button class="${this.tab === k ? 'on' : ''}" data-a="tab" data-id="${k}">${n}${k === 'market' && c.offers.length ? ` <span class="tag gold">${c.offers.length}</span>` : ''}</button>`).join('')}</div></div>`;
+      <div class="nav">${[['home', 'Inicio'], ['squad', 'Plantel'], ['tactics', 'Táctica'], ['training', 'Entrenamiento'], ['calendar', 'Calendario'], ['comps', 'Competencias'], ['market', 'Fichajes'], ['finance', 'Finanzas'], ['club', 'Club'], ['nation', c.nation ? `País · ${TEAM[c.nation.id].short}` : 'País']].map(([k, n]) => `<button class="${this.tab === k ? 'on' : ''}" data-a="tab" data-id="${k}">${n}${k === 'market' && c.offers.length ? ` <span class="tag gold">${c.offers.length}</span>` : ''}</button>`).join('')}</div></div>`;
   }
   nextLabel() {
     const w = this.w!; const c = career(w);
@@ -155,6 +160,7 @@ class App {
       case 'market': body = this.marketTab(); break;
       case 'finance': body = this.financeTab(); break;
       case 'club': body = this.clubTab(); break;
+      case 'nation': body = this.nationTab(); break;
     }
     void w;
     return this.header() + `<div class="wrap">${body}</div>`;
@@ -167,13 +173,13 @@ class App {
     const tbl = lgc ? w.table(lgc) : [];
     const myPos = tbl.findIndex(s => s.team === c.team);
     const around = tbl.slice(Math.max(0, myPos - 3), Math.max(0, myPos - 3) + 7);
-    const opp = next ? (next.f.home === c.team ? next.f.away : next.f.home) : null;
+    const meT = next ? mySide(w, next.f) : c.team; const opp = next ? (next.f.home === meT ? next.f.away : next.f.home) : null;
     return `<div class="grid g2">
       <div class="card">
         <h3>Próximo partido</h3>
         ${next && opp ? `<div class="muted small">${H.compTitle(next.comp)} · ${next.f.stage === 'R' ? `Fecha ${next.f.round}` : H.esc(next.f.stage)} · ${weekLabel(w.s.year, next.f.week)}</div>
           ${H.fixtureRow(w, next.f)}
-          <div class="spread small" style="margin-top:8px"><span>Tu equipo: ${H.ovrTag(w.teamStrength(c.team))}</span><span>${H.esc(TEAM[opp].short)}: ${H.ovrTag(w.teamStrength(opp))}</span></div>
+          <div class="spread small" style="margin-top:8px"><span>${H.esc(TEAM[meT].short)}: ${H.ovrTag(w.teamStrength(meT))}</span><span>${H.esc(TEAM[opp].short)}: ${H.ovrTag(w.teamStrength(opp))}</span></div>
           <div class="btns" style="margin-top:10px"><button class="btn pri" data-a="advance">${next.f.week === w.s.week ? '🏉 Preparar partido' : 'Avanzar hasta el partido ▸'}</button></div>` : `<p class="muted">No hay más partidos esta temporada. Avanza para terminarla.</p><button class="btn pri" data-a="advance">Continuar ▸</button>`}
       </div>
       <div class="card"><h3>Objetivos de la directiva</h3>
@@ -334,6 +340,60 @@ class App {
       <div><h3>Infraestructura</h3><div class="grid">${infra}</div></div></div>`;
   }
 
+  nationOptions(sel: string): string {
+    const w = this.w; const rk = w ? w.rankingList() : TEAMS.filter(t => t.national).sort((a, b) => b.rep - a.rep).map(t => t.id);
+    return rk.filter(id => TEAM[id]?.national && id !== 'ARX').map((id, i) => `<option value="${id}" ${sel === id ? 'selected' : ''}>${i + 1}. ${H.esc(TEAM[id].name)}</option>`).join('');
+  }
+  nationTab(): string {
+    const w = this.w!; const c = career(w); const n = c.nation;
+    if (!n) return `<div class="card"><h3>Dirigir una selección</h3><p class="muted">Puedes dirigir una selección a la par de tu club. La federación tiene su propio presupuesto, infraestructura, juveniles y objetivos, y eliges la convocatoria y la táctica de cada test match.</p>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><select id="takeNat" style="max-width:280px">${this.nationOptions('')}</select><button class="btn pri" data-a="takeNation">Asumir la selección</button></div></div>`;
+    const t = TEAM[n.id]; const rk = w.rankingList().filter(x => x !== 'ARX'); const rank = rk.indexOf(n.id) + 1;
+    const next = myFixtures(w, n.id).find(x => !x.f.played && x.f.week >= w.s.week);
+    const sc = fedScale(n.id);
+    const infra = (Object.keys(NINFRA_NAME) as NInfra[]).map(k => {
+      const lvl = n.infra[k]; const up = n.upgrades.find(u => u.kind === k);
+      return `<div class="card"><div class="spread"><b>${NINFRA_NAME[k]}</b><span style="color:var(--acc2)">${'★'.repeat(lvl)}${'☆'.repeat(5 - lvl)}</span></div><p class="muted small">${NINFRA_DESC[k]}</p>
+        ${up ? `<div class="small">En obras: faltan ${up.weeks} semanas</div><div class="bar"><i style="width:${(1 - up.weeks / up.total) * 100}%;background:var(--acc)"></i></div>` : lvl < 5 ? `<button class="btn sm" data-a="nupgrade" data-id="${k}" ${n.budget < nationUpgradeCost(n, k) ? 'disabled' : ''}>Mejorar · ${H.money(nationUpgradeCost(n, k))}</button>` : '<span class="tag green">Nivel máximo</span>'}</div>`;
+    }).join('');
+    const progs = (Object.keys(NPROGRAMS) as NProgram[]).map(k => `<div class="spread" style="padding:6px 0"><div><b>${NPROGRAMS[k].n}</b><div class="muted small">${NPROGRAMS[k].d} Cuesta ${H.money(NPROGRAMS[k].cost * sc)} al año.</div></div>
+      <button class="btn sm ${n.programs[k] ? 'pri' : ''}" data-a="nprog" data-id="${k}">${n.programs[k] ? 'Activo' : 'Activar'}</button></div>`).join('');
+    const youth = n.youth.map(y => ({ y, p: w.p(y.pid) })).filter(o => o.p).sort((a, b) => b.p!.pot - a.p!.pot);
+    const youthRows = youth.map(({ y, p }) => `<tr><td><a href="#" data-a="player" data-id="${p!.id}">${H.esc(fullName(p!))}</a></td><td>${p!.pos}</td><td class="n">${p!.age}</td><td class="n">${H.ovrTag(ovr(p!))}</td><td class="n">${p!.pot}</td><td>${p!.club ? H.badge(p!.club, 18) + ' ' + H.esc(TEAM[p!.club].short) : '<span class="tag green">Libre</span>'}</td>
+      <td class="n">${y.grant ? '<span class="tag gold">Becado</span>' : `<button class="btn sm" data-a="ngrant" data-id="${p!.id}" ${n.budget < grantCost(n) ? 'disabled' : ''}>Becar · ${H.money(grantCost(n))}</button>`}</td></tr>`).join('');
+    // convocatoria
+    const lu = w.nationPicked(n.id);
+    const pool = w.nationPool(n.id).filter(p => w.available(p, true));
+    const rows = SLOT_POS.map((pos, i) => {
+      const cur = lu[i]; const opts = pool.slice().sort((a, b) => matchOvr(b, pos) - matchOvr(a, pos)).slice(0, 40);
+      if (cur && !opts.includes(cur)) opts.unshift(cur);
+      return `<div class="lu ${i >= 15 ? 'bench' : ''}"><b>${i + 1}</b><span class="sl muted small">${i < 15 ? SLOT_NAME[i] : 'Suplente ' + POS_NAME[pos].toLowerCase()}</span>
+        <select data-a="nslot" data-id="${i}">${opts.map(p => `<option value="${p.id}" ${cur && cur.id === p.id ? 'selected' : ''}>${H.esc(p.fn[0] + '. ' + p.ln)} · ${p.pos} · ${Math.round(matchOvr(p, pos))}${p.club ? ' · ' + H.esc(TEAM[p.club].short) : ''}</option>`).join('')}</select>
+        <span>${cur ? H.ovrTag(matchOvr(cur, pos)) : ''}</span></div>`;
+    });
+    const tac = w.s.clubs[n.id].tactics;
+    const inc = Object.entries(n.season).filter(([, v]) => v > 0), exp = Object.entries(n.season).filter(([, v]) => v < 0);
+    return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr))">
+      <div class="card"><div class="row">${H.badge(n.id, 64)}<div><h2>${H.esc(t.name)}</h2><div class="muted">Ranking mundial: <b>${rank || '—'}°</b> · ${(w.s.ranking[n.id] || 0).toFixed(2)} pts · ${H.esc(t.stadium)}</div></div></div>
+        <div class="grid g2" style="margin-top:12px"><div><div class="muted small">Presupuesto de la federación</div><div class="cond" style="font-size:30px;font-weight:800;color:${n.budget < 0 ? 'var(--red)' : 'var(--acc)'}">${H.money(n.budget)}</div><div class="muted small">Aporte anual de World Rugby y sponsors: ${H.money(sc * 0.55)}</div></div>
+          <div><div class="muted small">Confianza de la federación</div><div class="cond" style="font-size:30px;font-weight:800">${Math.round(n.board)}%</div><div class="bar"><i style="width:${n.board}%;background:${n.board < 30 ? 'var(--red)' : 'var(--acc)'}"></i></div></div></div>
+        <h3 style="margin-top:14px">Objetivos de la federación</h3>${n.objectives.map(o => `<div style="padding:3px 0">🎯 ${H.esc(o.text)}</div>`).join('') || '<p class="muted">Sin objetivos esta temporada.</p>'}
+        <h3 style="margin-top:14px">Próximo test match</h3>${next ? `<div class="muted small">${H.compTitle(next.comp)} · ${weekLabel(w.s.year, next.f.week)}</div>${H.fixtureRow(w, next.f)}` : '<p class="muted">No hay más partidos de la selección esta temporada.</p>'}
+        <p class="muted small">Rendimiento extra en los partidos por análisis y concentraciones: +${nationBoost(n).toFixed(1)}</p>
+        <div class="btns" style="margin-top:8px"><button class="btn sm" data-a="leaveNation">Dejar la selección</button></div></div>
+      <div class="card"><h3>Programas</h3><p class="muted small">Se pagan semana a semana del presupuesto de la federación.</p>${progs}
+        <h3 style="margin-top:14px">Finanzas de la temporada</h3><table class="t">${inc.map(([k, v]) => `<tr><td>${k}</td><td class="n" style="color:var(--acc)">+${H.money(v)}</td></tr>`).join('')}${exp.map(([k, v]) => `<tr><td>${k}</td><td class="n" style="color:#ff8f84">${H.money(v)}</td></tr>`).join('') || ''}</table>
+        <h3 style="margin-top:14px">Historial</h3><table class="t"><tr><th>Temporada</th><th class="n">Ranking</th><th>Títulos</th><th class="n">Balance</th><th class="n">Federación</th></tr>${n.seasons.map(s => `<tr><td>${s.year}/${String(s.year + 1).slice(2)}</td><td class="n">${s.rank}°</td><td>${s.trophies.join(', ') || '—'}</td><td class="n">${H.money(s.balance)}</td><td class="n">${s.board}%</td></tr>`).join('') || '<tr><td class="muted">Primera temporada</td></tr>'}</table></div>
+      <div style="grid-column:1/-1"><h3>Infraestructura de la federación</h3><div class="grid g4">${infra}</div></div>
+      <div class="card" style="grid-column:1/-1"><h3>Juveniles de la academia</h3><p class="muted small">Cada temporada la academia gradúa juveniles elegibles (más con mejor academia y con la Sub-20). Una beca les suma potencial.</p>
+        ${youthRows ? `<table class="t"><tr><th>Jugador</th><th>Puesto</th><th class="n">Edad</th><th class="n">Nivel</th><th class="n">Potencial</th><th>Club</th><th></th></tr>${youthRows}</table>` : '<p class="muted">Todavía no hay graduados.</p>'}</div>
+      <div class="card"><div class="spread"><h3>Convocatoria: los 23</h3><div class="btns"><span class="muted small">${w.s.clubs[n.id].lineup ? 'Elegida por ti' : 'Automática'}</span><button class="btn sm" data-a="nautoLineup">Automática</button></div></div>
+        ${rows.slice(0, 15).join('')}<div class="muted small" style="margin:10px 0 4px">Banca</div>${rows.slice(15).join('')}
+        <p class="muted small">Puedes elegir a cualquier jugador elegible que no esté lesionado ni suspendido. Los convocados no juegan por su club esa semana.</p></div>
+      <div class="card"><h3>Táctica de la selección</h3>${TACTIC_OPTS.map(o => `<div><b class="small">${o.n}</b><div class="opt">${o.o.map(([v, nn]) => `<button class="${(tac as any)[o.k] === v ? 'on' : ''}" data-a="tactic" data-team="${n.id}" data-k="${o.k}" data-v="${v}">${nn}</button>`).join('')}</div></div>`).join('')}</div>
+    </div>`;
+  }
+
   // ---------- modo libre ----------
   freeView(): string {
     const w = this.w!;
@@ -374,15 +434,16 @@ class App {
   // ---------- partido ----------
   prepView(): string {
     const w = this.w!; const c = career(w); const { comp, f } = this.prep!;
-    const opp = f.home === c.team ? f.away : f.home;
-    const mine = w.lineupFor(c.team), theirs = w.lineupFor(opp);
+    const me = mySide(w, f); const isNat = me !== c.team;
+    const opp = f.home === me ? f.away : f.home;
+    const mine = w.lineupFor(me), theirs = w.lineupFor(opp);
     const list = (ps: Player[]) => `<table class="t">${ps.slice(0, 15).map((p, i) => `<tr class="click" data-a="player" data-id="${p.id}"><td class="muted">${i + 1}</td><td>${H.esc(p.fn[0] + '. ' + p.ln)}</td><td class="muted small">${SLOT_NAME[i]}</td><td class="n">${H.ovrTag(matchOvr(p, SLOT_POS[i]))}</td></tr>`).join('')}</table>`;
-    const unavailable = w.squad(c.team).filter(p => !w.available(p)).map(p => `${H.esc(p.ln)}${p.inj ? ' 🩹' : p.susp ? ' 🟥' : ' ' + H.flag(p.nat)}`).join(', ');
+    const unavailable = isNat ? '' : w.squad(c.team).filter(p => !w.available(p)).map(p => `${H.esc(p.ln)}${p.inj ? ' 🩹' : p.susp ? ' 🟥' : ' ' + H.flag(p.nat)}`).join(', ');
     return this.header() + `<div class="wrap"><div class="card"><div class="muted small">${H.compTitle(comp)} · ${f.stage === 'R' ? 'Fecha ' + f.round : H.esc(f.stage)} · ${f.neutral ? 'Cancha neutral' : H.esc(TEAM[f.home].stadium)}</div>${H.fixtureRow(w, f)}
       <div class="btns" style="margin-top:10px;justify-content:center"><button class="btn pri big" data-a="playLive">▶ Ver en vivo</button><button class="btn big" data-a="playQuick">⚡ Simular resultado</button></div></div>
-      <div class="grid g2" style="margin-top:12px"><div class="card"><div class="spread"><h3>${H.esc(TEAM[c.team].short)} ${H.ovrTag(w.teamStrength(c.team))}</h3><button class="btn sm" data-a="tab" data-id="squad" data-sub="lineup">Cambiar alineación</button></div>${list(mine)}${unavailable ? `<p class="muted small">No disponibles: ${unavailable}</p>` : ''}</div>
+      <div class="grid g2" style="margin-top:12px"><div class="card"><div class="spread"><h3>${H.esc(TEAM[me].short)} ${H.ovrTag(w.teamStrength(me))}</h3><button class="btn sm" data-a="tab" data-id="${isNat ? 'nation' : 'squad'}" data-sub="lineup">${isNat ? 'Cambiar convocatoria' : 'Cambiar alineación'}</button></div>${list(mine)}${unavailable ? `<p class="muted small">No disponibles: ${unavailable}</p>` : ''}</div>
       <div class="card"><h3>${H.esc(TEAM[opp].short)} ${H.ovrTag(w.teamStrength(opp))}</h3>${list(theirs)}</div></div>
-      <div class="card" style="margin-top:12px"><h3>Táctica para este partido</h3>${TACTIC_OPTS.map(o => `<div class="spread"><b class="small">${o.n}</b><div class="opt" style="margin:4px 0">${o.o.map(([v, n]) => `<button class="${(w.s.clubs[c.team].tactics as any)[o.k] === v ? 'on' : ''}" data-a="tactic" data-k="${o.k}" data-v="${v}">${n}</button>`).join('')}</div></div>`).join('')}</div></div>`;
+      <div class="card" style="margin-top:12px"><h3>Táctica para este partido</h3>${TACTIC_OPTS.map(o => `<div class="spread"><b class="small">${o.n}</b><div class="opt" style="margin:4px 0">${o.o.map(([v, n]) => `<button class="${(w.s.clubs[me].tactics as any)[o.k] === v ? 'on' : ''}" data-a="tactic" data-k="${o.k}" data-v="${v}">${n}</button>`).join('')}</div></div>`).join('')}</div></div>`;
   }
   startLive(comp: CompState, f: Fixture, userTeam: string | null, onDone: (m: Match) => void, kind: 'career' | 'free' = 'free', resume?: LiveSave) {
     const w = this.w!;
@@ -412,7 +473,7 @@ class App {
     let ls: LiveSave; try { ls = JSON.parse(raw); } catch { store.del(LIVE_SAVE); return false; }
     const comp = w.allComps().find(c => c.id === ls.comp); const f = comp?.fixtures.find(x => x.id === ls.fid);
     if (!comp || !f || f.played) { store.del(LIVE_SAVE); return false; }
-    if (ls.kind === 'career' && w.s.mode === 'career') { this.prep = { comp, f }; this.startLive(comp, f, career(w).team, m => this.afterUserMatch(m), 'career', ls); }
+    if (ls.kind === 'career' && w.s.mode === 'career') { this.prep = { comp, f }; this.startLive(comp, f, mySide(w, f), m => this.afterUserMatch(m), 'career', ls); }
     else this.startLive(comp, f, w.s.mode === 'career' ? career(w).team : null, m => this.freeLiveDone(comp, f, m), 'free', ls);
     this.toast(`Retomamos el partido donde quedó (minuto ${Math.floor(this.live!.m.t / 60)}).`);
     return true;
@@ -549,14 +610,14 @@ class App {
     if (w.s.week >= 52) { this.seasonEnd(); return; }
     for (let i = 0; i < 60; i++) {
       w.prepareWeek();
-      const mine = w.fixturesOfWeek().find(x => x.f.home === c.team || x.f.away === c.team);
+      const mine = w.fixturesOfWeek().find(x => isMine(w, x.f));
       if (mine) { this.prep = mine; this.screen = 'prep'; this.save(); this.render(); return; }
       const offersBefore = c.offers.length;
       const r = this.finishWeek();
       if (r === 'season-end') { this.seasonEnd(); return; }
       if (c.offers.length > offersBefore) this.toast('Llegó una oferta por un jugador (ver Fichajes)');
       w.prepareWeek();
-      const nx = w.fixturesOfWeek().find(x => x.f.home === c.team || x.f.away === c.team);
+      const nx = w.fixturesOfWeek().find(x => isMine(w, x.f));
       if (nx) { this.prep = nx; this.screen = 'prep'; break; }
     }
     this.save(); this.render();
@@ -564,6 +625,9 @@ class App {
   afterUserMatch(m: Match) {
     const w = this.w!; const { comp, f } = this.prep || { comp: this.live!.comp, f: this.live!.f };
     if (!f.played) w.playFixture(comp, f, m);
+    // si esta semana juegan el club y la selección, primero el otro partido
+    const pending = w.fixturesOfWeek().find(x => isMine(w, x.f));
+    if (pending) { this.summary = { m, f, comp, others: [] }; this.prep = pending; this.pendingPrep = true; this.live = null; this.save(); this.screen = 'summary'; this.render(); return; }
     const before = new Set(w.allComps().flatMap(c => c.fixtures).filter(x => x.played).map(x => x.id));
     const r = this.finishWeek();
     const others = w.allComps().flatMap(c => c.fixtures).filter(x => x.played && !before.has(x.id));
@@ -606,8 +670,8 @@ class App {
       case 'setupTeam': this.setupTeam = id; this.render(); return;
       case 'startCareer': { store.del(LIVE_SAVE);
         const nm = (document.getElementById('mgrName') as HTMLInputElement)?.value.trim() || 'Entrenador';
-        this.w = createWorld(Math.floor(Math.random() * 1e9)); newCareer(this.w, this.setupTeam!, nm);
-        this.w.news(`${nm} asume como nuevo entrenador de ${TEAM[this.setupTeam!].name}.`, 'board', this.setupTeam!);
+        this.w = createWorld(Math.floor(Math.random() * 1e9)); newCareer(this.w, this.setupTeam!, nm, this.setupNation || null);
+        this.w.news(`${nm} asume como nuevo entrenador de ${TEAM[this.setupTeam!].name}${this.setupNation ? ` y de la selección de ${TEAM[this.setupNation].name}` : ''}.`, 'board', this.setupTeam!);
         this.screen = 'career'; this.tab = 'home'; this.compSel = null; this.save(); this.render();
         this.toast('¡Bienvenido! Elige un sponsor en Finanzas antes de empezar.'); return;
       }
@@ -618,8 +682,16 @@ class App {
       case 'advance': if (!w) return; if (!career(w).sponsor && w.s.week === 0) { this.toast('Primero elige un sponsor en Finanzas', true); this.tab = 'finance'; this.render(); return; } this.advanceCareer(); return;
       case 'squadView': this.squadView = id as any; this.render(); return;
       case 'autoLineup': w!.s.clubs[career(w!).team].lineup = null; this.render(); return;
-      case 'tactic': { const club = w!.s.clubs[career(w!).team]; (club.tactics as any)[el.dataset.k!] = el.dataset.v; this.render(); return; }
+      case 'tactic': { const club = w!.s.clubs[this.screen === 'prep' && this.prep ? mySide(w!, this.prep.f) : el.dataset.team || career(w!).team]; (club.tactics as any)[el.dataset.k!] = el.dataset.v; this.render(); return; }
       case 'train': { const c = career(w!); (c.training as any)[el.dataset.k!] = el.dataset.v; this.render(); return; }
+      case 'takeNation': { const c = career(w!); const sel = (document.getElementById('takeNat') as HTMLSelectElement)?.value; if (!sel) return;
+        c.nation = newNation(w!, sel); nationNewSeason(w!, c.nation); w!.news(`${c.manager} asume también como entrenador de la selección de ${TEAM[sel].name}.`, 'board', sel); this.save(); this.render(); return; }
+      case 'leaveNation': { const c = career(w!); if (!c.nation) return; this.modal(`<h2>¿Dejar la selección?</h2><p>Dejas de dirigir a ${H.esc(TEAM[c.nation.id].name)}. Su presupuesto y sus obras quedan en la federación.</p><div class="btns"><button class="btn red" data-a="leaveNationOk">Dejar la selección</button><button class="btn" data-a="closeModal">Cancelar</button></div>`); return; }
+      case 'leaveNationOk': { const c = career(w!); if (c.nation) { w!.news(`${c.manager} deja la selección de ${TEAM[c.nation.id].name}.`, 'board', c.nation.id); w!.s.clubs[c.nation.id].lineup = undefined as any; c.nation = null; } this.closeModal(); this.tab = 'home'; this.save(); this.render(); return; }
+      case 'nupgrade': { const n = career(w!).nation!; const msg = nationStartUpgrade(w!, n, id as NInfra); if (msg) this.toast(msg, true); else this.save(); this.render(); return; }
+      case 'nprog': { const n = career(w!).nation!; n.programs[id as NProgram] = !n.programs[id as NProgram]; this.save(); this.render(); return; }
+      case 'ngrant': { const n = career(w!).nation!; const msg = giveGrant(w!, n, +id); if (msg) this.toast(msg, true); else { this.toast('Beca entregada: +4 de potencial'); this.save(); } this.render(); return; }
+      case 'nautoLineup': { const n = career(w!).nation!; w!.s.clubs[n.id].lineup = undefined as any; w!.invalidate(); this.save(); this.render(); return; }
       case 'openComp': this.compSel = id; this.compTab = 'table'; this.render(); return;
       case 'closeComp': this.compSel = null; this.render(); return;
       case 'compTab': this.compTab = id; this.render(); return;
@@ -639,10 +711,11 @@ class App {
       case 'searchMarket': this.render(); return;
       case 'sponsor': { const c = career(w!); c.sponsor = { ...c.sponsorOffers[+id] }; w!.news(`Firmaste con ${c.sponsor.name} como sponsor principal.`, 'good', c.team); this.save(); this.render(); return; }
       case 'upgrade': { const msg = startUpgrade(w!, id as Infra); if (msg) this.toast(msg, true); else this.save(); this.render(); return; }
-      case 'playLive': { const { comp, f } = this.prep!; this.startLive(comp, f, career(w!).team, m => this.afterUserMatch(m), 'career'); return; }
+      case 'playLive': { const { comp, f } = this.prep!; this.startLive(comp, f, mySide(w!, f), m => this.afterUserMatch(m), 'career'); return; }
       case 'playQuick': { const { comp, f } = this.prep!; const m = w!.playFixture(comp, f); this.afterUserMatch(m); return; }
       case 'summaryBack': {
         this.summary = null;
+        if (this.pendingPrep && w!.s.mode === 'career' && this.prep) { this.pendingPrep = false; this.screen = 'prep'; this.render(); return; }
         if (w!.s.mode === 'career') { this.screen = 'career'; this.tab = 'home'; this.render(); if (this.pendingSeasonEnd) { this.pendingSeasonEnd = false; this.seasonEnd(); } }
         else { this.screen = 'free'; this.render(); }
         return;
@@ -696,6 +769,14 @@ class App {
   }
   onChange(e: Event) {
     const el = e.target as HTMLInputElement; const a = el.dataset?.a; const w = this.w;
+    if (a === 'setupNation') { this.setupNation = el.value; this.render(); return; }
+    if (a === 'nslot' && w) {
+      const n = career(w).nation!; const club = w.s.clubs[n.id];
+      const lu = w.nationPicked(n.id).map(p => p.id);
+      const slot = +el.dataset.id!; const pid = +el.value;
+      const other = lu.indexOf(pid); if (other >= 0) lu[other] = lu[slot];
+      lu[slot] = pid; club.lineup = lu; w.invalidate(); this.save(); this.render(); return;
+    }
     if (a === 'slot' && w) {
       const c = career(w); const club = w.s.clubs[c.team];
       const lu = w.clubLineup(c.team).map(p => p.id);

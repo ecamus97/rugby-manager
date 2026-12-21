@@ -1,5 +1,6 @@
 // Mundo: jugadores, clubes, competencias, calendario y temporadas
 import { TEAMS, TEAM, type TeamDef } from '../data/teams';
+import { nationBoost } from './nation';
 import { COMPS, COMP, SEASON_WEEKS, EUROPE, REGION, QUAL_ZONE, BASE_SLOTS, RWC2027_POOLS, RWC_HOSTS, isRwcYear, registerCustom, type CompDef, type CustomDef } from '../data/competitions';
 import { REAL_PLAYERS_RAW } from '../data/realPlayers';
 import { CLUB_NAT_MIX, BROKEN_SURNAMES, namePool } from '../data/names';
@@ -163,6 +164,7 @@ export class World {
     return picked;
   }
   nationLineup(nat: string): Player[] {
+    if (nat === this.userNation()) return this.nationPicked(nat);
     const ids = this.s.callups[nat];
     const pool = ids ? ids.map(id => this.p(id)).filter(p => this.available(p, true)) : this.selectNation(nat);
     const c = this.s.clubs[nat];
@@ -172,6 +174,21 @@ export class World {
     }
     return this.autoLineup(pool);
   }
+  /** Selección que dirige el usuario en el modo carrera */
+  userNation(): string | null { return this.s.mode === 'career' ? (this.s.career as any)?.nation?.id ?? null : null; }
+  /** Los 23 que eligió el usuario para su selección (completando con los mejores disponibles si falta alguno) */
+  nationPicked(nat: string): Player[] {
+    const pool = this.nationPool(nat).filter(p => this.available(p, true));
+    const lu = this.s.clubs[nat]?.lineup;
+    if (!lu) return this.autoLineup(pool);
+    const res: Player[] = []; const used = new Set<number>();
+    lu.forEach((id, slot) => { const p = this.pmap.get(id); if (p && pool.includes(p) && !used.has(p.id)) { res[slot] = p; used.add(p.id); } });
+    for (let i = 0; i < 23; i++) if (!res[i]) {
+      const cand = pool.filter(p => !used.has(p.id)).sort((a, b) => matchOvr(b, SLOT_POS[i]) - matchOvr(a, SLOT_POS[i]))[0];
+      if (cand) { res[i] = cand; used.add(cand.id); }
+    }
+    return res.filter(Boolean);
+  }
   lineupFor(team: string): Player[] { return TEAM[team].national ? this.nationLineup(team) : this.clubLineup(team); }
   teamStrength(team: string): number {
     const lu = this.lineupFor(team).slice(0, 15);
@@ -180,7 +197,9 @@ export class World {
   }
   sideInput(team: string, lineup?: Player[]): SideInput {
     const t = TEAM[team]; const c = this.s.clubs[team];
-    return { team, name: t.name, short: t.short, color: t.col[0], color2: t.col[1], players: lineup || this.lineupFor(team), tactics: { ...(c?.tactics || DEFAULT_TACTICS) } };
+    const un = this.userNation();
+    const boost = un && team === un ? nationBoost((this.s.career as any).nation) : 0;
+    return { team, name: t.name, short: t.short, color: t.col[0], color2: t.col[1], players: lineup || this.lineupFor(team), tactics: { ...(c?.tactics || DEFAULT_TACTICS) }, boost };
   }
 
   // ---------- semana ----------
@@ -196,7 +215,8 @@ export class World {
     this.s.callups = {};
     const nations = new Set<string>();
     for (const { f } of this.fixturesOfWeek()) for (const t of [f.home, f.away]) if (TEAM[t].national) nations.add(t);
-    for (const n of nations) if (n !== 'ARX') this.s.callups[n] = this.selectNation(n).map(p => p.id);
+    const un = this.userNation();
+    for (const n of nations) if (n !== 'ARX') this.s.callups[n] = (n === un ? this.nationPicked(n) : this.selectNation(n)).map(p => p.id);
     if (nations.has('ARX')) this.s.callups['ARX'] = this.selectNation('ARX').map(p => p.id);
     this.invalidate();
   }

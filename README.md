@@ -30,6 +30,11 @@ El sorteo del Mundial usa 4 bombos de 6 según el ranking (uno de cada bombo por
 ## Modo carrera
 
 - Eliges cualquier club de las 8 ligas. La directiva fija objetivos según el nivel del plantel, y si su confianza se cae te despiden y te llegan ofertas de clubes más chicos.
+- **Selección (opcional):** al crear la carrera, o después en la pestaña País, puedes dirigir también una selección. La federación tiene su propio presupuesto (aporte anual según el tamaño del país, entradas y TV de los test matches) y su propia confianza en ti, con objetivos de ranking, Mundial y clasificación. En la pestaña País:
+  - **Infraestructura:** centro de alto rendimiento (los elegibles jóvenes progresan más), academia nacional (más y mejores juveniles), medicina deportiva (lesiones más cortas) y análisis de rendimiento (la selección rinde más).
+  - **Programas:** Selección Sub-20 y concentraciones extra, que se pagan del presupuesto.
+  - **Juveniles:** cada temporada la academia gradúa juveniles elegibles, que pasan a clubes del país o quedan libres; puedes becarlos para subirles el potencial.
+  - **Convocatoria y táctica** de cada test match. Cuando el club y la selección juegan la misma semana, juegas los dos partidos.
 - **Plantel y alineación** de 23. Los lesionados, suspendidos y **convocados a su selección** no juegan: en las ventanas internacionales te quedas sin tus figuras.
 - **Táctica**: estilo de ataque, juego con el pie, tipo de defensa, qué hacer con los penales, ritmo y uso de la banca.
 - **Entrenamiento**: intensidad y enfoque (ataque, defensa, formaciones fijas, físico, pateo). Los jóvenes progresan hacia su potencial y los veteranos decaen.
