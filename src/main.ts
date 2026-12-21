@@ -395,7 +395,7 @@ class App {
       <div class="pitchwrap"><canvas id="pitch"></canvas></div>
       <div class="spread"><div class="btns">
         <button class="btn sm" data-a="lvPause" id="lvPause">⏸ Pausa</button>
-        ${[1, 2, 4, 8].map(s => `<button class="btn sm ${L.speed === s ? 'pri' : ''}" data-a="lvSpeed" data-id="${s}">${s}×</button>`).join('')}
+        ${[0.5, 1, 2, 4, 8].map(s => `<button class="btn sm ${L.speed === s ? 'pri' : ''}" data-a="lvSpeed" data-id="${s}">${String(s).replace('.', ',')}×</button>`).join('')}
         <button class="btn sm" data-a="lvEnd">⏭ Al final</button></div>
         <div id="lvDone"></div></div>
       <div class="tabs">${[['feed', 'Relato'], ['stats', 'Estadísticas'], ['teams', 'Equipos'], ...(L.user >= 0 ? [['tactics', 'Táctica']] : [])].map(([k, n]) => `<button class="${L.tab === k ? 'on' : ''}" data-a="lvTab" data-id="${k}">${n}</button>`).join('')}</div>

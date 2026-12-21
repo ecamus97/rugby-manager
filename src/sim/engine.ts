@@ -458,6 +458,9 @@ export class Match {
     if (inOwn22) side.pens22++;
     const reasons = where === 'defensa' ? ['manos en el ruck', 'offside', 'no soltar al tackleado', 'tackle alto', 'entrar por el costado'] : ['no soltar la pelota', 'obstrucción', 'sostener en el piso', 'avanzar en el maul'];
     this.poss = 1 - ti; this.phase = 'penalty'; this.dead = true; this.penTeam = 1 - ti;
+    const onLine = this.dist(1 - ti) < 4;
+    // la marca nunca queda a menos de 5 m de la línea de try (ni de touch)
+    this.x = clamp(this.x, 5, 95); this.y = clamp(this.y, 5, 65);
     let card = '';
     const pY = (where === 'defensa' ? 0.035 : 0.012) + (inOwn22 ? 0.05 : 0) + (side.pens22 >= 3 && inOwn22 ? 0.12 : 0) + Math.max(0, 55 - side.r.dis) / 600;
     if (off && this.rng.chance(0.004)) {
@@ -469,7 +472,7 @@ export class Match {
     this.emit('penalty', 1 - ti, this.x, this.x, `Penal para ${this.s[1 - ti].inp.short}: ${this.rng.pick(reasons)} de ${this.nm(off)}.${card ? ` ¡Tarjeta ${card}!` : ''}`, 1, { big: !!card });
     if (card) this.rerate();
     // try penal: falta cínica en la línea
-    if (where === 'defensa' && this.dist(1 - ti) < 4 && this.rng.chance(0.08)) {
+    if (where === 'defensa' && onLine && this.rng.chance(0.08)) {
       this.score[1 - ti] += 7; this.ts[1 - ti].tries++;
       this.emit('try', 1 - ti, this.x, this.x, `¡Try penal para ${this.s[1 - ti].inp.short}! El árbitro va directo a los palos.`, 2, { big: true, sub: 'pentry' });
       if (off && !card) { side.binned.push({ slot: off.slot, until: this.t + 600, p: off.p }); this.ts[ti].yc++; if (os) os.yc++; this.rerate(); }
@@ -524,6 +527,7 @@ export class Match {
   }
 
   lineout() {
+    this.x = clamp(this.x, 5, 95); // el lineout tampoco puede ser a menos de 5 m del try
     const T = this.poss, A = this.s[T], O = this.s[1 - T];
     const d = this.dist(T); const x0 = this.x;
     const win = clamp(0.86 + (A.r.lineout - O.r.lineout) / 400, 0.7, 0.96);
@@ -557,6 +561,8 @@ export class Match {
   }
 
   scrum() {
+    // scrum: al menos a 5 m de la línea de try y a 15 m de touch
+    this.x = clamp(this.x, 5, 95);
     const T = this.poss, A = this.s[T], O = this.s[1 - T]; const x0 = this.x;
     this.y = clamp(this.y, 15, 55);
     const pow = A.r.scrum - O.r.scrum;
@@ -591,7 +597,9 @@ export class Match {
     this.score[team] += 5; this.ts[team].tries++;
     const st = this.st(scorer.p); if (st) { st.tries++; st.pts += 5; }
     // donde apoya: cerca de donde venía la jugada (un quiebre puede abrirse hacia la banda)
-    this.convY = fromY == null ? this.rng.range(5, 65) : sub === 'close' || sub === 'maul' ? clamp(this.y, 4, 66) : clamp(this.y + this.rng.range(-8, 8), 3, 67);
+    // en un quiebre, si hay espacio el corredor se acerca a los palos antes de apoyar (la defensa a veces se lo impide)
+    const k = this.rng.chance(0.55) ? this.rng.range(0.5, 1) : this.rng.range(0, 0.3);
+    this.convY = fromY == null ? this.rng.range(5, 65) : sub === 'close' || sub === 'maul' ? clamp(this.y, 4, 66) : clamp(this.y + (35 - this.y) * k + this.rng.range(-3, 3), 3, 67);
     this.y = this.convY; this.x = team === 0 ? 100 : 0;
     const fx = fromX ?? this.x; const run = Math.abs(this.x - fx);
     this.emit('try', team, fx, this.x, text, 1.8 + Math.min(2.4, run / 22), { big: true, pid: scorer.p.id, who: scorer.slot, sub, y0: fromY ?? this.y, play });

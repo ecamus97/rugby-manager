@@ -230,6 +230,54 @@ export class Pitch {
       return { f: f + 0.08, pos: cp };
     };
 
+    /** Quiebre: el corredor pasa la línea, un defensor erra el tackle, dos lo persiguen desde atrás y el fullback sale a cubrir.
+     *  El resto de la defensa reacciona recién cuando la línea se rompe. */
+    const breakRun = (c: number, got: { f: number; pos: Pt }, end: Pt, endF: number, isTry: boolean, skip: Set<string>) => {
+      const A = att, Dn = 1 - att; const g = got.f;
+      const fGL = Math.min(endF - 0.25, g + 0.12);
+      const gl = { x: e.x0 + dir * 1.5, y: clampY(got.pos.y + (end.y - got.pos.y) * 0.15) };
+      const sw = { x: gl.x + (end.x - gl.x) * 0.5, y: clampY(gl.y + (end.y - gl.y) * 0.55 + rnd(-4, 4)) };
+      go(A, c, fGL, gl); go(A, c, fGL + (endF - fGL) * 0.5, sw); go(A, c, endF, end);
+      const used = new Set<number>();
+      // el que erra el tackle
+      const missed = nearest(Dn, gl, 1)[0];
+      if (missed != null) { used.add(missed); go(Dn, missed, fGL - 0.03, { x: gl.x + dir * 0.9, y: gl.y + 0.9 }); this.dots[Dn][missed].down = T(fGL); }
+      // el fullback (el más profundo) sale a cubrir
+      const free = () => [...Array(15).keys()].filter(i => !out[Dn].has(i) && !used.has(i));
+      const deep = free().sort((a, b) => (cur(Dn, b).x - cur(Dn, a).x) * dir)[0];
+      let tackler: number | undefined;
+      if (deep != null) {
+        used.add(deep); const p0 = cur(Dn, deep);
+        go(Dn, deep, fGL, { x: p0.x, y: p0.y + (end.y - p0.y) * 0.15 });
+        if (isTry) { const side = end.y < 35 ? 1 : -1; go(Dn, deep, endF + 0.02, { x: end.x - dir * 1.4, y: end.y + side * 2.5 }); this.dots[Dn][deep].down = T(endF + 0.02); }
+        else { go(Dn, deep, endF - 0.01, { x: end.x + dir * 0.7, y: end.y + 0.5 }); this.dots[Dn][deep].down = T(endF); tackler = deep; }
+      }
+      // dos que persiguen desde atrás
+      const chasers = free().map(i => ({ i, d: dist(cur(Dn, i), gl) })).sort((a, b) => a.d - b.d).slice(0, 2).map(o => o.i);
+      chasers.forEach((i, j) => {
+        used.add(i); go(Dn, i, fGL, cur(Dn, i));
+        go(Dn, i, fGL + (endF - fGL) * 0.5, { x: sw.x - dir * (3 + j * 2), y: sw.y + (j ? 2.5 : -2.5) });
+        go(Dn, i, endF, { x: end.x - dir * (2.2 + j * 2), y: end.y + (j ? 1.5 : -1.5) });
+      });
+      for (const i of used) skip.add(`${Dn}:${i}`);
+      // apoyo del ataque
+      const support = nearest(A, got.pos, 3, [c, 8]).filter(i => !skip.has(`${A}:${i}`));
+      support.forEach((i, j) => { skip.add(`${A}:${i}`); go(A, i, fGL + 0.1, { x: sw.x - dir * (4 + j * 2), y: sw.y + (j - 1) * 4 }); go(A, i, endF + 0.04, { x: end.x - dir * (2.5 + j * 2.5), y: end.y + (j - 1) * 3 }); });
+      // el resto reacciona tarde: la defensa se da vuelta cuando se rompe la línea, el ataque sigue la jugada
+      for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) if (!skip.has(`${t}:${i}`)) {
+        const p0 = cur(t, i);
+        if (t === Dn) {
+          go(t, i, fGL, { x: p0.x - dir * 0.5, y: p0.y });
+          const back = Math.min(14, Math.max(0, (end.x - p0.x) * dir) * 0.45);
+          go(t, i, endF, { x: p0.x + dir * back, y: p0.y + (end.y - p0.y) * 0.2 });
+        } else {
+          go(t, i, g, p0);
+          go(t, i, endF, { x: p0.x + dir * Math.min(8, Math.max(0, (end.x - p0.x) * dir) * 0.3), y: p0.y + (end.y - p0.y) * 0.15 });
+        }
+      }
+      return { tackler, missed };
+    };
+
     if (k === 'phase' || k === 'knock' || k === 'turnover' || k === 'held') {
       // A = equipo que llevaba la pelota en la fase
       const A = k === 'turnover' ? 1 - att : att; const dA = A === 0 ? 1 : -1;
@@ -256,32 +304,26 @@ export class Pitch {
       else if (k === 'turnover') hold(cf + 0.04, 1, 1 - A, tk);
       else rest(cf + 0.02, contact);
     } else if (k === 'break') {
-      const x0 = e.x0, x1 = e.x1; const c = who;
+      const x1 = e.x1; const c = who;
       const skip = new Set<string>();
-      const got = buildPlay(att, c, e.play || 'line', x0, y0, skip);
-      const cStart = got.pos; const g = got.f;
-      const swerve = { x: x0 + (x1 - x0) * 0.45, y: clampY(cStart.y + (y1 - cStart.y) * 0.3 + rnd(-5, 5)) };
-      go(att, c, g + (0.85 - g) * 0.4, swerve); go(att, c, 0.88, { x: x1, y: y1 });
-      const chasers = nearest(1 - att, swerve, 4);
-      chasers.forEach((i, j) => { skip.add(`${1 - att}:${i}`); go(1 - att, i, g + 0.25, { x: swerve.x + dir * (2 + j), y: swerve.y + (j - 1.5) * 3 }); go(1 - att, i, 0.9, { x: x1 + dir * (0.8 + j * 1.2), y: y1 + (j - 1.5) * 2 }); });
-      const support = nearest(att, cStart, 3, [c, 8]).filter(i => !skip.has(`${att}:${i}`));
-      support.forEach((i, j) => { skip.add(`${att}:${i}`); go(att, i, g + 0.3, { x: swerve.x - dir * (3 + j * 2), y: swerve.y + (j - 1) * 4 }); go(att, i, 0.97, { x: x1 - dir * (2 + j * 2), y: y1 + (j - 1) * 3 }); });
+      const got = buildPlay(att, c, e.play || 'line', e.x0, y0, skip);
+      const end = { x: x1, y: y1 };
+      const r = breakRun(c, got, end, 0.88, false, skip);
       const endLay = this.openLayout(att, x1, y1);
-      for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) if (!skip.has(`${t}:${i}`)) { const p0 = cur(t, i); go(t, i, g * 0.9, p0); go(t, i, Math.max(g + 0.1, 0.5), mid(cur(t, i), endLay[t][i], 0.4)); go(t, i, 1, endLay[t][i]); }
-      if (chasers.length) this.dots[1 - att][chasers[0]].down = T(0.9);
-      hold(g, 0.88, att, c); rest(0.88, { x: x1, y: y1 });
+      for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) {
+        if ((t === att && i === c) || (t === 1 - att && (i === r.tackler || i === r.missed))) continue;
+        go(t, i, 1, endLay[t][i]);
+      }
+      hold(got.f, 0.88, att, c); rest(0.88, end);
     } else if (k === 'try') {
       const sub = e.sub || 'break'; const c = who;
       const td = { x: line + dir * 2.2, y: y1 };
       const tdF = sub === 'pentry' ? 0.05 : sub === 'close' ? 0.45 : 0.68;
+      let downers: { missed?: number; tackler?: number } = {};
       if (sub === 'break') {
-        const got = buildPlay(att, c, e.play || 'line', e.x0, y0, new Set()); const cStart = got.pos;
-        const swerve = { x: e.x0 + (line - e.x0) * 0.5, y: clampY(cStart.y + (y1 - cStart.y) * 0.4 + rnd(-6, 6)) };
-        go(att, c, got.f + (tdF - got.f) * 0.45, swerve); go(att, c, tdF, td);
-        const chasers = nearest(1 - att, swerve, 4);
-        chasers.forEach((i, j) => go(1 - att, i, tdF + 0.05, { x: line + dir * (0.5 + j), y: y1 + (j - 1.5) * 4 }));
-        const support = nearest(att, cStart, 4, [c]);
-        support.forEach((i, j) => go(att, i, tdF + 0.15, { x: line + dir * 1, y: y1 + (j - 1.5) * 4 }));
+        const skip = new Set<string>();
+        const got = buildPlay(att, c, e.play || 'line', e.x0, y0, skip);
+        downers = breakRun(c, got, td, tdF, true, skip);
         hold(got.f, tdF, att, c);
       } else if (sub === 'close') {
         const startLay = this.openLayout(att, e.x0, y0);
@@ -300,6 +342,7 @@ export class Pitch {
       // celebración y regreso
       for (let t = 0; t < 2; t++) for (let i = 0; i < 15; i++) {
         const p = cur(t, i);
+        if (t === 1 - att && i === downers.missed) continue;
         if (t === att) go(t, i, 1, { x: (p.x + td.x) / 2 - dir * rnd(2, 10), y: (p.y + td.y) / 2 + rnd(-5, 5) });
         else go(t, i, 1, { x: line + dir * rnd(0.5, 3), y: clampY(p.y * 0.6 + 35 * 0.4 + rnd(-6, 6)) });
       }
