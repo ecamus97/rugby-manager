@@ -244,6 +244,8 @@ export class World {
     return this.autoLineup(pool);
   }
   /** Selección que dirige el usuario en el modo carrera */
+  /** club que dirige el usuario (null en modo libre o si está sin club) */
+  userClub(): string | null { return this.s.mode === 'career' && !(this.s.career as any)?.clubless ? (this.s.career as any)?.team ?? null : null; }
   userNation(): string | null { return this.s.mode === 'career' ? (this.s.career as any)?.nation?.id ?? null : null; }
   /** Los 23 que eligió el usuario para su selección (completando con los mejores disponibles si falta alguno) */
   nationPicked(nat: string): Player[] {
@@ -825,7 +827,7 @@ export class World {
     this.reindex();
     for (const p of this.s.players) {
       if (p.contract <= 0 && p.club && !TEAM[p.club]?.national) {
-        if (this.s.mode === 'career' && p.club === this.s.career?.team) continue; // el usuario decide
+        if (p.club && p.club === this.userClub()) continue; // el usuario decide
         if (this.rng.chance(0.72)) { p.contract = 1 + this.rng.int(3); p.wage = baseWage(p); }
         else { p.club = null; p.contract = 0; }
       }
@@ -834,7 +836,7 @@ export class World {
     // juveniles y relleno de planteles de la IA
     for (const t of TEAMS) {
       if (t.national || t.gone) continue;
-      const isUser = this.s.mode === 'career' && this.s.career?.team === t.id;
+      const isUser = this.userClub() === t.id;
       const club = this.s.clubs[t.id];
       const youth = 2 + (isUser ? club.infra.academy - 1 : this.rng.int(2));
       for (let i = 0; i < youth; i++) {
@@ -849,7 +851,7 @@ export class World {
     this.evolveTalent();
     this.ensureNationPools();
     this.reindex();
-    for (const t of TEAMS) if (!t.national && !t.gone && !(this.s.mode === 'career' && this.s.career?.team === t.id)) this.aiFillSquad(t.id);
+    for (const t of TEAMS) if (!t.national && !t.gone && this.userClub() !== t.id) this.aiFillSquad(t.id);
     // nuevos agentes libres para que el mercado no se vacíe
     const nFree = this.s.players.filter(p => !p.club).length;
     for (let i = nFree; i < 220; i++) this.s.players.push(makePlayer(this.rng, this.s.nextPid++, { nat: pickNat(this.rng, this.rng.pick(['FRA', 'ENG', 'RSA', 'NZL', 'AUS', 'ARG', 'FIJ', 'IRE', 'ITA', 'SCO', 'JPN', 'GEO'])), pos: this.rng.pick(POSITIONS), ovr: 58 + this.rng.range(0, 18), club: null }));

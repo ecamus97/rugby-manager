@@ -1,10 +1,10 @@
 // Modo manager: finanzas, sponsors, infraestructura, entrenamiento, fichajes, directiva
-import { TEAM } from '../data/teams';
-import { COMP, COMPS, TRANSFER_WEEKS } from '../data/competitions';
+import { TEAM, TEAMS } from '../data/teams';
+import { COMP, COMPS, TRANSFER_WEEKS, isRwcYear } from '../data/competitions';
 import type { World, CompState } from './world';
 import { ovr, value, baseWage, fullName } from './players';
 import type { Player, AttrKey, Pos } from './types';
-import { newNation, nationNewSeason, nationWeek, nationSeasonEnd, type NationCareer } from './nation';
+import { newNation, nationNewSeason, nationWeek, nationSeasonEnd, nationRepDelta, type NationCareer } from './nation';
 
 export type Infra = 'stadium' | 'training' | 'academy' | 'medical';
 export const INFRA_NAME: Record<Infra, string> = { stadium: 'Estadio', training: 'Centro de entrenamiento', academy: 'Academia', medical: 'Departamento médico' };
@@ -15,7 +15,14 @@ export const INFRA_DESC: Record<Infra, string> = {
   medical: 'Lesiones más cortas y mejor recuperación física.',
 };
 export interface Sponsor { name: string; base: number; winBonus: number; objBonus: number; years: number; desc: string }
-export interface Objective { text: string; comp: string; kind: 'pos' | 'stage'; target: number; met?: boolean }
+/** prioridad: 1 alta, 2 media, 3 baja (pesa distinto en la confianza de la directiva y en tu reputación) */
+export type Prio = 1 | 2 | 3;
+export const PRIO_NAME: Record<Prio, string> = { 1: 'Alta', 2: 'Media', 3: 'Baja' };
+export const PRIO_CLASS: Record<Prio, string> = { 1: 'red', 2: 'gold', 3: '' };
+/** cuánto suma o resta en la confianza cumplir o no un objetivo según su prioridad */
+export const PRIO_BOARD: Record<Prio, [number, number]> = { 1: [16, -24], 2: [9, -12], 3: [5, -5] };
+export interface Objective { text: string; comp: string; kind: 'pos' | 'stage' | 'cash' | 'youth'; target: number; prio?: Prio; met?: boolean }
+export interface Vacancy { id: string; until: number }
 export interface Offer { pid: number; from: string; fee: number; week: number; max?: number; countered?: boolean }
 export interface Training { intensity: 'low' | 'normal' | 'high'; focus: 'general' | 'attack' | 'defense' | 'setpiece' | 'fitness' | 'kicking' }
 export interface FinanceLine { year: number; week: number; income: number; expense: number; detail: Record<string, number> }
@@ -25,6 +32,18 @@ export interface CareerState {
   offers: Offer[]; shortlist: number[]; ledger: FinanceLine[]; season: Record<string, number>; seasons: { year: number; pos: string; trophies: string[]; profit: number; board: number }[];
   fired: boolean; wins: number; losses: number;
   nation?: NationCareer | null; // selección que también dirige (opcional)
+  /** reputación como entrenador (define qué clubes y selecciones te quieren contratar) */
+  rep?: number;
+  /** sin club (despedido o renunció): puede seguir solo con la selección o buscar trabajo */
+  clubless?: boolean;
+  /** clubes y selecciones sin entrenador */
+  vacancies?: Vacancy[];
+  /** avisos para mostrar al usuario (despidos a mitad de temporada, etc.) */
+  alerts?: string[];
+  /** clubes que dirigiste y de los que te fuiste esta temporada (no te vuelven a contratar enseguida) */
+  exTeams?: string[];
+  /** última temporada ya cerrada (para no evaluarla dos veces) */
+  endedYear?: number;
 }
 
 export const TRAIN_FOCUS: Record<Training['focus'], { n: string; attrs: AttrKey[] | null }> = {
@@ -49,13 +68,34 @@ export function newCareer(w: World, team: string, manager: string, nation: strin
     fired: false, wins: 0, losses: 0, nation: null,
   };
   if (nation) c.nation = newNation(w, nation);
+  c.rep = Math.max(TEAM[team].rep, nation ? TEAM[nation].rep : 0) - 3;
   w.s.mode = 'career'; w.s.career = c;
   newSeasonCareer(w);
+  refreshVacancies(w, true);
   return c;
 }
-export function career(w: World): CareerState { return w.s.career as CareerState; }
+export function career(w: World): CareerState {
+  const c = w.s.career as CareerState;
+  if (c && c.rep == null) c.rep = Math.max(TEAM[c.team]?.rep ?? 60, c.nation ? TEAM[c.nation.id].rep : 0) - 3; // partidas antiguas
+  return c;
+}
+/** Semana absoluta (para que las vacantes duren a través de las temporadas) */
+const absWeek = (w: World) => w.s.year * 52 + w.s.week;
+export const repOf = (w: World) => Math.round(career(w).rep ?? 60);
+/** Reputación mínima que pide un club o una selección para contratarte */
+export const repNeeded = (id: string) => Math.round(TEAM[id].national ? TEAM[id].rep - 2 : TEAM[id].rep - 4);
+export const canCoach = (w: World, id: string) => repOf(w) >= repNeeded(id);
+/** El usuario no dirige nada: tiene que buscar trabajo */
+export const unemployed = (w: World) => { const c = career(w); return !!c.clubless && !c.nation; };
 
 export function newSeasonCareer(w: World) {
+  const c = career(w);
+  c.exTeams = [];
+  if (!c.clubless) clubNewSeason(w);
+  if (c.nation) nationNewSeason(w, c.nation);
+}
+/** Sponsor, objetivos y contadores del club para una temporada (o para un club nuevo a mitad de temporada) */
+function clubNewSeason(w: World) {
   const c = career(w); const t = TEAM[c.team]; const rng = w.rng;
   const scale = Math.max(0.5, Math.pow(Math.max(5, t.rep - 50), 2) / 150);
   const names = rng.shuffle(SPONSOR_NAMES.slice());
@@ -67,7 +107,6 @@ export function newSeasonCareer(w: World) {
   if (c.sponsor && c.sponsor.years > 1) { c.sponsor.years--; } else c.sponsor = null;
   c.season = {}; c.wins = 0; c.losses = 0;
   c.objectives = makeObjectives(w);
-  if (c.nation) nationNewSeason(w, c.nation);
 }
 
 function makeObjectives(w: World): Objective[] {
@@ -80,29 +119,137 @@ function makeObjectives(w: World): Objective[] {
     const playoffN = fmt.kind === 'league' ? (fmt.playoff === 'top14' || fmt.playoff === 'qf6' ? 6 : fmt.playoff === 'qf8' ? 8 : fmt.playoff === 'sf' ? 4 : 1) : 4;
     let target = rank <= 2 ? 2 : rank <= playoffN ? playoffN : Math.min(teams.length - 1, rank + 1);
     if (rank === 1) target = 1;
-    out.push({ text: target === 1 ? `Terminar primero en ${COMP[lg].name}` : target <= playoffN ? `Clasificar a los playoffs de ${COMP[lg].name} (top ${target})` : `Terminar en el puesto ${target} o mejor en ${COMP[lg].name}`, comp: lg, kind: 'pos', target });
+    out.push({ text: target === 1 ? `Terminar primero en ${COMP[lg].name}` : target <= playoffN ? `Clasificar a los playoffs de ${COMP[lg].name} (top ${target})` : `Terminar en el puesto ${target} o mejor en ${COMP[lg].name}`, comp: lg, kind: 'pos', target, prio: 1 });
   }
   const cc = w.s.comps.find(x => x.id === 'cc' && x.teams.includes(team));
   if (cc) {
     const strong = TEAM[team].rep >= 85;
-    out.push({ text: strong ? 'Llegar a semifinales de la Champions Cup' : 'Pasar la fase de grupos de la Champions Cup', comp: 'cc', kind: 'stage', target: strong ? 3 : 1 });
+    out.push({ text: strong ? 'Llegar a semifinales de la Champions Cup' : 'Pasar la fase de grupos de la Champions Cup', comp: 'cc', kind: 'stage', target: strong ? 3 : 1, prio: 2 });
   }
+  // finanzas: sin deudas, o al menos bajarlas
+  const cash = w.s.clubs[team].cash;
+  if (cash >= 0) out.push({ text: 'Terminar la temporada sin deudas (caja en positivo)', comp: '', kind: 'cash', target: 0, prio: TEAM[team].rep >= 80 ? 3 : 2 });
+  else out.push({ text: `Bajar la deuda a menos de ${(-cash / 2).toFixed(1)} M€`, comp: '', kind: 'cash', target: r2(cash / 2), prio: 2 });
+  // cantera: darle minutos a los jóvenes
+  const nYouth = TEAM[team].rep >= 85 ? 2 : 3;
+  out.push({ text: `Darle minutos a la cantera: ${nYouth} jugadores de 23 años o menos con 5 partidos o más`, comp: '', kind: 'youth', target: nYouth, prio: 3 });
   return out;
 }
 
 // ---------- semana ----------
 export function trainMul(w: World, team: string): number {
   const c = career(w);
-  if (!c || team !== c.team) return 1;
+  if (!c || c.clubless || team !== c.team) return 1;
   const club = w.s.clubs[team];
   return (c.training.intensity === 'high' ? 1.3 : c.training.intensity === 'low' ? 0.75 : 1) * (1 + (club.infra.training - 3) * 0.12);
 }
 export function trainFocus(w: World, team: string): AttrKey[] | null {
-  const c = career(w); if (!c || team !== c.team) return null;
+  const c = career(w); if (!c || c.clubless || team !== c.team) return null;
   return TRAIN_FOCUS[c.training.focus].attrs;
 }
 
 export function careerWeek(w: World) {
+  const c = career(w);
+  weeklyVacancies(w);
+  if (!c.clubless) clubWeek(w);
+  else if (c.nation) nationWeek(w, c.nation);
+  // a mitad de temporada: si la confianza se derrumba, te despiden sin esperar al final
+  if (!c.clubless && w.s.week >= 8 && c.board < 10) fireFromClub(w, 'La directiva perdió la paciencia con los malos resultados y decidió despedirte.');
+  if (c.nation && w.s.week >= 8 && c.nation.board < 10) {
+    const id = c.nation.id; c.nation = null; w.s.clubs[id].lineup = null;
+    c.rep = clamp((c.rep ?? 60) - 5, 20, 99); addVacancy(w, id); (c.exTeams ||= []).push(id);
+    note(w, `🚨 La federación de ${TEAM[id].name} te despidió por los malos resultados de la selección.`, id);
+  }
+}
+function note(w: World, text: string, team?: string) { const c = career(w); (c.alerts ||= []).push(text); w.news(text, 'board', team); }
+/** Te despiden del club (o renuncias): quedas sin club; si diriges una selección sigues con ella */
+function fireFromClub(w: World, text: string, repLoss = 6, alert = true) {
+  const c = career(w); if (c.clubless) return;
+  const old = c.team;
+  c.clubless = true; c.fired = false; c.offers = []; c.upgrades = []; c.shortlist = []; c.sponsor = null;
+  w.s.clubs[old].lineup = null;
+  c.rep = clamp((c.rep ?? 60) - repLoss, 20, 99);
+  addVacancy(w, old); (c.exTeams ||= []).push(old);
+  if (alert) note(w, `🚨 ${text} Se terminó tu ciclo en ${TEAM[old].name}.`, old);
+  else w.news(text, 'board', old);
+}
+export function resignClub(w: World) {
+  const c = career(w); if (c.clubless) return;
+  // renunciar cuando las cosas van mal cuesta poca reputación; dejar un proyecto que funciona, algo más
+  fireFromClub(w, `${c.manager} renunció a ${TEAM[c.team].name}.`, c.board < 35 ? 1 : 3, false);
+}
+export function resignNation(w: World) {
+  const c = career(w); if (!c.nation) return;
+  const id = c.nation.id; w.s.clubs[id].lineup = null; c.nation = null;
+  c.rep = clamp((c.rep ?? 60) - (w.s.week >= 52 ? 0 : 1), 20, 99);
+  addVacancy(w, id); (c.exTeams ||= []).push(id);
+  w.news(`${c.manager} deja la selección de ${TEAM[id].name}.`, 'board', id);
+}
+
+// ---------- vacantes ----------
+function addVacancy(w: World, id: string, weeks?: number) {
+  const c = career(w); const v = (c.vacancies ||= []);
+  if (v.some(x => x.id === id)) return;
+  v.push({ id, until: absWeek(w) + (weeks ?? 6 + w.rng.int(20)) });
+}
+/** Clubes y selecciones que pueden quedar sin entrenador (los que el usuario no dirige) */
+function coachable(w: World): string[] {
+  const c = career(w); const mine = myTeams(w);
+  return TEAMS.filter(t => !t.gone && t.id !== 'ARX' && !mine.includes(t.id) && !(c.exTeams || []).includes(t.id)).map(t => t.id);
+}
+/** Inicio de carrera o fin de temporada: varios clubes y selecciones cambian de entrenador */
+export function refreshVacancies(w: World, seasonal: boolean) {
+  const c = career(w); c.vacancies = (c.vacancies || []).filter(v => v.until > absWeek(w));
+  if (!seasonal) return;
+  for (const id of coachable(w)) {
+    const t = TEAM[id];
+    let p = t.national ? 0.1 : 0.1;
+    // los que terminaron mal en su liga tienen más chances de cambiar
+    if (!t.national) {
+      const lg = leagueOf(w, id); const cs = lg ? w.s.comps.find(x => x.id === lg) : null;
+      if (cs && cs.fixtures.some(f => f.played)) { const tbl = w.table(cs); const i = tbl.findIndex(x => x.team === id); if (i >= tbl.length * 0.66) p += 0.12; }
+    } else if (isRwcYear(w.s.year)) p += 0.15; // después del Mundial muchas selecciones cambian de ciclo
+    if (w.rng.chance(p)) addVacancy(w, id, 8 + w.rng.int(24));
+  }
+}
+function weeklyVacancies(w: World) {
+  const c = career(w); const now = absWeek(w);
+  for (const v of (c.vacancies || [])) if (v.until <= now) w.news(`${TEAM[v.id].name} anunció a su nuevo entrenador.`, 'info', v.id);
+  c.vacancies = (c.vacancies || []).filter(v => v.until > now);
+  for (const id of coachable(w)) if (w.rng.chance(TEAM[id].national ? 0.0015 : 0.003)) {
+    addVacancy(w, id); w.news(`${TEAM[id].name} se quedó sin entrenador.`, 'info', id);
+  }
+}
+/** Vacantes, las que te pueden contratar primero */
+export function vacancyList(w: World) {
+  const c = career(w); const now = absWeek(w);
+  return (c.vacancies || []).filter(v => v.until > now && !myTeams(w).includes(v.id) && !(c.exTeams || []).includes(v.id))
+    .map(v => ({ id: v.id, need: repNeeded(v.id), ok: canCoach(w, v.id), weeks: v.until - now }))
+    .sort((a, b) => Number(b.ok) - Number(a.ok) || TEAM[b.id].rep - TEAM[a.id].rep);
+}
+/** Asumir un club vacante (a mitad de temporada o al terminarla) */
+export function takeClub(w: World, id: string): string {
+  const c = career(w);
+  if (!canCoach(w, id)) return `${TEAM[id].name} busca un entrenador con más reputación.`;
+  if (!c.clubless) { const old = c.team; w.s.clubs[old].lineup = null; addVacancy(w, old); (c.exTeams ||= []).push(old); w.news(`${c.manager} deja ${TEAM[old].name}.`, 'board', old); }
+  c.team = id; c.clubless = false; c.fired = false; c.board = 55; c.offers = []; c.upgrades = []; c.shortlist = []; c.sponsor = null;
+  c.vacancies = (c.vacancies || []).filter(v => v.id !== id);
+  clubNewSeason(w);
+  w.news(`${c.manager} es el nuevo entrenador de ${TEAM[id].name}.`, 'board', id);
+  return '';
+}
+/** Asumir una selección vacante (sola o junto con el club) */
+export function takeNationJob(w: World, id: string): string {
+  const c = career(w);
+  if (!canCoach(w, id)) return `La federación de ${TEAM[id].name} busca un entrenador con más reputación.`;
+  if (c.nation) resignNation(w);
+  c.nation = newNation(w, id); nationNewSeason(w, c.nation);
+  c.vacancies = (c.vacancies || []).filter(v => v.id !== id);
+  w.news(`${c.manager} es el nuevo entrenador de la selección de ${TEAM[id].name}.`, 'board', id);
+  return '';
+}
+
+function clubWeek(w: World) {
   const c = career(w); const club = w.s.clubs[c.team]; const t = TEAM[c.team];
   const detail: Record<string, number> = {};
   // ingresos
@@ -170,8 +317,20 @@ export function careerWeek(w: World) {
   if (c.nation) nationWeek(w, c.nation);
 }
 
-export function careerSeasonEnd(w: World): { pos: string; trophies: string[]; prize: number; obj: Objective[] } {
-  const c = career(w); const club = w.s.clubs[c.team];
+export function careerSeasonEnd(w: World): { pos: string; trophies: string[]; prize: number; obj: Objective[]; nat: { id: string; obj: import('./nation').NObjective[]; kept: boolean } | null; rep: [number, number] } {
+  const c = career(w); const rep0 = repOf(w); c.endedYear = w.s.year;
+  let nat: { id: string; obj: import('./nation').NObjective[]; kept: boolean } | null = null;
+  if (c.nation) {
+    const n = c.nation; const kept = nationSeasonEnd(w, n);
+    c.rep = clamp((c.rep ?? 60) + nationRepDelta(n), 20, 99);
+    nat = { id: n.id, obj: n.objectives, kept };
+    if (!kept) { c.nation = null; w.s.clubs[n.id].lineup = null; c.rep = clamp(c.rep - 5, 20, 99); addVacancy(w, n.id); (c.exTeams ||= []).push(n.id); }
+  }
+  if (c.clubless) {
+    refreshVacancies(w, true);
+    return { pos: '—', trophies: [], prize: 0, obj: [], nat, rep: [rep0, repOf(w)] };
+  }
+  const club = w.s.clubs[c.team];
   const trophies: string[] = []; let prize = 0;
   for (const cs of w.s.comps) {
     if (!cs.teams.includes(c.team)) continue;
@@ -192,21 +351,34 @@ export function careerSeasonEnd(w: World): { pos: string; trophies: string[]; pr
       cs.fixtures.forEach(f => { if (f.home === c.team || f.away === c.team) { const i = stages.indexOf(f.stage); if (i + 1 > reached) reached = i + 1; } });
       o.met = reached >= o.target || cs.champion === c.team;
     }
-    c.board = clamp(c.board + (o.met ? 15 : -18), 0, 100);
+  }
+  for (const o of c.objectives) {
+    if (o.kind === 'cash') o.met = club.cash + prize >= o.target;
+    if (o.kind === 'youth') o.met = w.squad(c.team).filter(p => p.age <= 23 && p.st.apps >= 5).length >= o.target;
+    const [up, down] = PRIO_BOARD[o.prio ?? 1];
+    c.board = clamp(c.board + (o.met ? up : down), 0, 100);
+    // reputación: cumplir lo importante suma, fallar resta
+    c.rep = clamp((c.rep ?? 60) + (o.met ? [0, 1.6, 0.8, 0.4][o.prio ?? 1] : [0, -1.8, -0.8, -0.3][o.prio ?? 1]), 20, 99);
     if (o.met && c.sponsor?.objBonus && o.kind === 'pos') prize += c.sponsor.objBonus;
   }
+  // títulos: suman reputación según la importancia del torneo
+  for (const cs of w.s.comps) if (cs.champion === c.team) c.rep = clamp((c.rep ?? 60) + 0.8 + COMP[cs.id].prize * 0.5, 20, 99);
   if (trophies.length) c.board = clamp(c.board + 10 * trophies.length, 0, 100);
   if (club.cash < 0) c.board = clamp(c.board - 10, 0, 100);
   club.cash = r2(club.cash + prize);
   const profit = Object.values(c.season).reduce((a, b) => a + (typeof b === 'number' && !isNaN(b) ? b : 0), 0) - (c.season['asistencia'] || 0) - (c.season['partidosLocal'] || 0) + prize;
   c.seasons.push({ year: w.s.year, pos, trophies, profit: r2(profit), board: Math.round(c.board) });
-  if (c.nation && !nationSeasonEnd(w, c.nation)) c.nation = null;
-  if (c.board < 15) { c.fired = true; w.news('La directiva decidió despedirte. Se terminó tu ciclo en el club.', 'board', c.team); }
+  if (c.board < 20) { c.fired = true; w.news('La directiva decidió despedirte. Se terminó tu ciclo en el club.', 'board', c.team); }
   // jugadores del usuario con contrato vencido se van
   for (const p of w.squad(c.team)) if (p.contract <= 0) { p.club = null; w.news(`${fullName(p)} terminó su contrato y se fue del club.`, 'transfer', c.team); }
   w.invalidate();
-  return { pos, trophies, prize: r2(prize), obj: c.objectives };
+  if (c.fired) fireFromClub(w, 'La directiva decidió no renovarte tras una temporada por debajo de lo esperado.');
+  c.alerts = []; // el resumen de la temporada ya lo cuenta
+  refreshVacancies(w, true);
+  return { pos, trophies, prize: r2(prize), obj: c.objectives, nat, rep: [rep0, repOf(w)] };
 }
+/** Fin de temporada sin dirigir a nadie (buscando trabajo) */
+export function idleSeasonEnd(w: World) { refreshVacancies(w, true); }
 
 // ---------- fichajes ----------
 export function canTrade(w: World) { return TRANSFER_WEEKS(w.s.week); }
@@ -310,7 +482,7 @@ export function marketSearch(w: World, f: { pos?: Pos | ''; maxFee?: number; fre
 }
 
 /** Equipos que dirige el usuario: el club y, si tiene, la selección */
-export function myTeams(w: World): string[] { const c = career(w); return c.nation ? [c.team, c.nation.id] : [c.team]; }
+export function myTeams(w: World): string[] { const c = career(w); const t = c.clubless ? [] : [c.team]; return c.nation ? [...t, c.nation.id] : t; }
 export function isMine(w: World, f: { home: string; away: string }) { const t = myTeams(w); return t.includes(f.home) || t.includes(f.away); }
 /** El equipo del usuario en ese partido */
 export function mySide(w: World, f: { home: string; away: string }) { const t = myTeams(w); return t.includes(f.home) ? f.home : f.away; }

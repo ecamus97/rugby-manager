@@ -9,6 +9,7 @@ import {
   newCareer, career, newSeasonCareer, careerWeek, careerSeasonEnd, trainMul, trainFocus, leagueOf, wageBill, SALARY_CAP,
   tryBuy, acceptOffer, releasePlayer, renew, renewCost, askingFee, wageDemand, marketSearch, myFixtures, startUpgrade, upgradeCost,
   INFRA_NAME, INFRA_DESC, TRAIN_FOCUS, canTrade, isMine, mySide, counterOffer, type Infra, type CareerState,
+  repOf, PRIO_CLASS, PRIO_NAME, vacancyList, unemployed, takeClub, takeNationJob, resignClub, resignNation, idleSeasonEnd,
 } from './sim/career';
 import { Pitch } from './render/pitch';
 import { NINFRA_NAME, NINFRA_DESC, NPROGRAMS, newNation, nationNewSeason, nationUpgradeCost, nationStartUpgrade, grantCost, giveGrant, fedScale, nationBoost, type NInfra, type NProgram } from './sim/nation';
@@ -153,14 +154,17 @@ class App {
   header(): string {
     const w = this.w!; const c = career(w); const club = w.s.clubs[c.team];
     const n = c.nation; if (this.ctx === 'nation' && !n && this.tab !== 'ntake') this.ctx = 'club';
+    if (c.clubless && n) this.ctx = 'nation'; // sin club: solo la selección
     const nat = this.ctx === 'nation' && n;
     const cur = nat ? n!.id : c.team;
     // selector: el club y la selección (o el acceso para asumir una)
-    const sw = `<div class="ctxsw">${[c.team, ...(n ? [n.id] : [])].map(id => `<button class="${id === cur ? 'on' : ''}" data-a="ctx" data-id="${id === c.team ? 'club' : 'nation'}" title="Administrar ${H.esc(TEAM[id].name)}">${H.badge(id, 22)} <span>${H.esc(TEAM[id].short)}</span></button>`).join('')}${n ? '' : `<button class="${this.ctx === 'nation' ? 'on' : ''}" data-a="ctx" data-id="nation" title="Dirigir también una selección">＋ Selección</button>`}</div>`;
+    const mine = [...(c.clubless ? [] : [c.team]), ...(n ? [n.id] : [])];
+    const sw = `<div class="ctxsw">${mine.map(id => `<button class="${id === cur ? 'on' : ''}" data-a="ctx" data-id="${id === n?.id ? 'nation' : 'club'}" title="Administrar ${H.esc(TEAM[id].name)}">${H.badge(id, 22)} <span>${H.esc(TEAM[id].short)}</span></button>`).join('')}${n ? '' : `<button class="${this.ctx === 'nation' ? 'on' : ''}" data-a="ctx" data-id="nation" title="Dirigir también una selección">＋ Selección</button>`}${c.clubless ? `<button data-a="jobs" title="Buscar un club sin entrenador">＋ Club</button>` : ''}</div>`;
     const rank = n ? w.rankingList().filter(x => x !== 'ARX').indexOf(n.id) + 1 : 0;
     const stats = nat
       ? `<span class="stat" title="Presupuesto de la federación">💰 ${H.money(n!.budget)}</span><span class="stat" title="Confianza de la federación">🏛️ ${Math.round(n!.board)}%</span><span class="stat" title="Ranking mundial">🌍 ${rank}°</span>`
       : `<span class="stat" title="Caja del club">💰 ${H.money(club.cash)}</span><span class="stat" title="Confianza de la directiva">🏛️ ${Math.round(c.board)}%</span>`;
+    const repStat = `<span class="stat click" data-a="jobs" title="Tu reputación como entrenador (define quién te quiere contratar). Ver puestos vacantes">⭐ ${repOf(w)}</span>`;
     const tabs: [string, string][] = nat
       ? [['nhome', 'Resumen'], ['nsquad', 'Convocatoria'], ['ntactics', 'Táctica'], ['ncal', 'Calendario'], ['ncomps', 'Competencias'], ['nyouth', 'Juveniles'], ['nfed', 'Federación'], ['nfin', 'Finanzas']]
       : this.ctx === 'nation' ? [['ntake', 'Elegir selección']]
@@ -168,7 +172,7 @@ class App {
     return `<div class="top"><div class="in">${H.badge(cur, 38)}<div><div class="name">${H.esc(TEAM[cur].name)}</div><div class="sub">${H.esc(c.manager)} · ${weekLabel(w.s.year, w.s.week)} · semana ${w.s.week + 1}</div></div>
       ${sw}
       <div class="grow"></div>
-      ${stats}
+      ${stats}${repStat}
       ${TRANSFER_WEEKS(w.s.week) ? '<span class="stat" title="Libro de pases abierto">🔓 Pases</span>' : ''}
       <button class="btn pri" data-a="advance">${this.nextLabel()}</button>
       <button class="btn sm" data-a="menu">☰</button></div>
@@ -181,6 +185,7 @@ class App {
   }
   careerView(): string {
     const w = this.w!; let body = '';
+    if (career(w).clubless && !this.tab.startsWith('n')) { this.tab = 'nhome'; this.ctx = 'nation'; }
     switch (this.tab) {
       case 'home': body = this.homeTab(); break;
       case 'squad': body = this.squadTab(); break;
@@ -215,7 +220,7 @@ class App {
           <div class="btns" style="margin-top:10px"><button class="btn pri" data-a="advance">${next.f.week === w.s.week ? '🏉 Preparar partido' : 'Avanzar hasta el partido ▸'}</button></div>` : `<p class="muted">No hay más partidos esta temporada. Avanza para terminarla.</p><button class="btn pri" data-a="advance">Continuar ▸</button>`}
       </div>
       <div class="card"><h3>Objetivos de la directiva</h3>
-        ${c.objectives.map(o => `<div style="padding:4px 0">🎯 ${H.esc(o.text)}</div>`).join('') || '<p class="muted">Sin objetivos.</p>'}
+        ${this.objList(c.objectives) || '<p class="muted">Sin objetivos.</p>'}
         <div style="margin-top:10px" class="muted small">Confianza de la directiva</div>
         <div class="meter" style="margin:6px 0 4px"><i style="left:calc(${c.board}% - 2px)"></i></div>
         <div class="small muted">${c.board >= 70 ? 'La directiva está feliz contigo.' : c.board >= 40 ? 'La directiva espera mejores resultados.' : c.board >= 20 ? '⚠️ Tu puesto está en riesgo.' : '🚨 Estás a punto de ser despedido.'}</div>
@@ -376,9 +381,34 @@ class App {
     }).join('');
     const trophies = w.s.history.filter(h => h.champion === c.team);
     return `<div class="grid g2"><div class="card"><div class="row">${H.badge(c.team, 64)}<div><h2>${H.esc(t.name)}</h2><div class="muted">${H.esc(t.stadium)} · ${t.cap.toLocaleString('es-CL')} espectadores · hinchas ${Math.round(club.fans)}%</div></div></div>
+      <div class="btns" style="margin-top:10px"><button class="btn sm" data-a="jobs">Puestos vacantes</button><button class="btn sm red" data-a="resignClub">Renunciar al club</button></div>
       <h3 style="margin-top:14px">Vitrina</h3>${trophies.length ? trophies.map(h => `<div>🏆 ${COMP[h.comp].name} ${seasonLabel(h.year, COMP[h.comp])}</div>`).join('') : '<p class="muted">Todavía sin títulos contigo.</p>'}
       <h3 style="margin-top:14px">Historial</h3><table class="t"><tr><th>Temporada</th><th>Liga</th><th>Títulos</th><th class="n">Resultado</th><th class="n">Directiva</th></tr>${c.seasons.map(s => `<tr><td>${s.year}/${String(s.year + 1).slice(2)}</td><td>${s.pos}</td><td>${s.trophies.join(', ') || '—'}</td><td class="n">${H.money(s.profit)}</td><td class="n">${s.board}%</td></tr>`).join('') || '<tr><td class="muted">Primera temporada</td></tr>'}</table></div>
       <div><h3>Infraestructura</h3><div class="grid">${infra}</div></div></div>`;
+  }
+
+  /** Objetivos con su prioridad (y si se cumplieron, cuando ya se evaluaron) */
+  objList(list: { text: string; prio?: 1 | 2 | 3; met?: boolean }[], done = false): string {
+    return list.map(o => `<div style="padding:4px 0">${done ? (o.met ? '✅' : '❌') : '🎯'} ${H.esc(o.text)} <span class="tag ${PRIO_CLASS[o.prio ?? 1]}" title="Prioridad para la directiva">${PRIO_NAME[o.prio ?? 1]}</span></div>`).join('');
+  }
+  /** Clubes o selecciones sin entrenador: los que te aceptan se pueden asumir */
+  vacancyCards(nations: boolean): string {
+    const w = this.w!; const list = vacancyList(w).filter(v => !!TEAM[v.id].national === nations);
+    if (!list.length) return `<p class="muted">No hay ${nations ? 'selecciones' : 'clubes'} sin entrenador en este momento. Van apareciendo a lo largo de la temporada y sobre todo al terminarla.</p>`;
+    return `<div class="grid g2">${list.map(v => `<div class="card ${v.ok ? 'click' : ''}" ${v.ok ? `data-a="${nations ? 'takeNatJob' : 'takeClubJob'}" data-id="${v.id}"` : ''} style="${v.ok ? '' : 'opacity:.5'}"><div class="row">${H.badge(v.id, 36)}<div><b class="cond" style="font-size:18px">${H.esc(TEAM[v.id].name)}</b><div class="muted small">${nations ? 'Selección' : H.esc(COMP[leagueOf(w, v.id) || '']?.name || 'Club')} · nivel ${TEAM[v.id].rep} · ${v.ok ? '<span style="color:var(--acc)">te quiere contratar</span>' : `pide reputación ${v.need}`}</div><div class="muted small">Decide en ${v.weeks} semana${v.weeks === 1 ? '' : 's'}</div></div></div></div>`).join('')}</div>`;
+  }
+  /** Muestra los avisos pendientes (despidos a mitad de temporada) y manda a buscar trabajo si no dirige a nadie */
+  careerAlerts(): boolean {
+    const w = this.w; if (!w || w.s.mode !== 'career') return false;
+    const c = career(w);
+    if (c.alerts?.length) { const msgs = c.alerts; c.alerts = []; this.save();
+      if (unemployed(w)) { this.screen = 'fired'; this.render(); }
+      else { if (c.clubless) { this.ctx = 'nation'; this.tab = 'nhome'; } else if (!c.nation && this.ctx === 'nation') { this.ctx = 'club'; this.tab = 'home'; } this.screen = 'career'; this.render(); }
+      this.modal(`<h2>Novedades de tu carrera</h2>${msgs.map(m => `<p>${H.esc(m)}</p>`).join('')}<p class="muted">Tu reputación ahora es ⭐ ${repOf(w)}.</p><div class="btns"><button class="btn pri" data-a="closeModal">Entendido</button></div>`);
+      return true;
+    }
+    if (unemployed(w) && this.screen === 'career') { this.screen = 'fired'; this.render(); return true; }
+    return false;
   }
 
   nationOptions(sel: string): string {
@@ -387,8 +417,8 @@ class App {
   }
   nationTab(sec: string): string {
     const w = this.w!; const c = career(w); const n = c.nation;
-    if (!n || sec === 'take') return `<div class="card"><h3>Dirigir una selección</h3><p class="muted">Puedes dirigir una selección a la par de tu club. La federación tiene su propio presupuesto, infraestructura, juveniles y objetivos, y eliges la convocatoria y la táctica de cada test match.</p>
-      <div class="row" style="gap:10px;flex-wrap:wrap"><select id="takeNat" style="max-width:280px">${this.nationOptions('')}</select><button class="btn pri" data-a="takeNation">Asumir la selección</button></div></div>`;
+    if (!n || sec === 'take') return `<div class="card"><h3>Dirigir una selección</h3><p class="muted">Puedes dirigir una selección a la par de tu club. La federación tiene su propio presupuesto, infraestructura, juveniles y objetivos, y eliges la convocatoria y la táctica de cada test match. Solo puedes asumir selecciones que estén sin entrenador y que acepten tu reputación (⭐ ${repOf(w)}).</p>
+      ${this.vacancyCards(true)}</div>`;
     const t = TEAM[n.id]; const rk = w.rankingList().filter(x => x !== 'ARX'); const rank = rk.indexOf(n.id) + 1;
     const sc = fedScale(n.id);
     const fx = myFixtures(w, n.id);
@@ -400,10 +430,10 @@ class App {
         <div class="card"><div class="row">${H.badge(n.id, 64)}<div><h2>${H.esc(t.name)}</h2><div class="muted">${H.esc(t.stadium)} · ${t.cap.toLocaleString('es-CL')} espectadores</div></div></div>
           <h3 style="margin-top:14px">Próximo test match</h3>${next ? `<div class="muted small">${H.compTitle(next.comp)} · ${weekLabel(w.s.year, next.f.week)}</div>${H.fixtureRow(w, next.f)}
             <div class="btns" style="margin-top:8px"><button class="btn pri" data-a="advance">${next.f.week === w.s.week ? '🏉 Preparar partido' : 'Avanzar hasta el partido ▸'}</button><button class="btn" data-a="tab" data-id="nsquad">Convocatoria</button></div>` : '<p class="muted">No hay más partidos de la selección esta temporada.</p>'}
-          <h3 style="margin-top:14px">Objetivos de la federación</h3>${n.objectives.map(o => `<div style="padding:3px 0">🎯 ${H.esc(o.text)}</div>`).join('') || '<p class="muted">Sin objetivos esta temporada.</p>'}
+          <h3 style="margin-top:14px">Objetivos de la federación</h3>${this.objList(n.objectives) || '<p class="muted">Sin objetivos esta temporada.</p>'}
           <div class="grid g2" style="margin-top:12px"><div><div class="muted small">Presupuesto</div><div class="cond" style="font-size:26px;font-weight:800;color:${n.budget < 0 ? 'var(--red)' : 'var(--acc)'}">${H.money(n.budget)}</div></div>
             <div><div class="muted small">Confianza de la federación</div><div class="cond" style="font-size:26px;font-weight:800">${Math.round(n.board)}%</div><div class="bar"><i style="width:${n.board}%;background:${n.board < 30 ? 'var(--red)' : 'var(--acc)'}"></i></div></div></div>
-          <div class="btns" style="margin-top:12px"><button class="btn sm" data-a="leaveNation">Dejar la selección</button></div></div>
+          <div class="btns" style="margin-top:12px"><button class="btn sm" data-a="leaveNation">Renunciar a la selección</button><button class="btn sm" data-a="jobs">Puestos vacantes</button></div></div>
         <div><div class="card"><div class="spread"><h3>Ranking mundial</h3><button class="btn sm" data-a="ranking">Ver completo</button></div>
             <table class="t">${near.map(id => `<tr class="${id === n.id ? 'me' : ''}"><td class="n">${rk.indexOf(id) + 1}</td><td>${H.badge(id, 18)} ${H.esc(TEAM[id].name)}</td><td class="n">${(w.s.ranking[id] || 0).toFixed(2)}</td></tr>`).join('')}</table></div>
           <div class="card" style="margin-top:12px"><h3>Últimos resultados</h3>${last.map(x => H.fixtureRow(w, x.f, { me: n.id, meta: H.compTitle(x.comp) })).join('') || '<p class="muted">Todavía no jugó.</p>'}</div></div></div>`;
@@ -658,12 +688,20 @@ class App {
       ${S.others.length ? `<div class="card" style="margin-top:10px"><h3>Otros resultados de la semana</h3>${S.others.slice(0, 30).map(o => H.fixtureRow(w, o, { meta: COMP[o.comp].name })).join('')}</div>` : ''}
       <div class="btns" style="margin:14px 0 30px;justify-content:center"><button class="btn pri big" data-a="summaryBack">${back} ▸</button></div></div>`;
   }
+  /** Mercado de entrenadores: sin trabajo, o mirando vacantes mientras diriges */
   firedView(): string {
-    const w = this.w!; const c = career(w);
-    const offers = TEAMS.filter(t => !t.national && !t.gone && t.id !== c.team && t.rep <= TEAM[c.team].rep - 3 && t.rep >= TEAM[c.team].rep - 20).sort(() => w.rng.next() - 0.5).slice(0, 4);
-    return `<div class="wrap"><div class="card" style="text-align:center;padding:30px"><div style="font-size:54px">📉</div><h2>Te despidieron de ${H.esc(TEAM[c.team].name)}</h2><p class="muted">La directiva perdió la confianza. Pero en el rugby siempre hay otra oportunidad: estos clubes quieren entrevistarte.</p>
-      <div class="grid g2" style="margin-top:14px">${offers.map(t => `<div class="card click" data-a="takeJob" data-id="${t.id}"><div class="row">${H.badge(t.id, 40)}<b class="cond" style="font-size:20px">${H.esc(t.name)}</b></div></div>`).join('')}</div>
-      <div class="btns" style="justify-content:center;margin-top:14px"><button class="btn" data-a="home">Volver al inicio</button></div></div></div>`;
+    const w = this.w!; const c = career(w); const idle = unemployed(w);
+    const last = c.seasons[c.seasons.length - 1];
+    return `<div class="top"><div class="in"><span style="font-size:28px">💼</span><div><div class="name">${idle ? 'Sin equipo' : 'Puestos vacantes'}</div><div class="sub">${H.esc(c.manager)} · ${weekLabel(w.s.year, w.s.week)}</div></div><div class="grow"></div>
+      <span class="stat" title="Reputación como entrenador">⭐ Reputación ${repOf(w)}</span>
+      ${idle ? `<button class="btn pri" data-a="jobWait">Esperar ofertas (4 semanas) ▸</button>` : `<button class="btn" data-a="jobsBack">← Volver</button>`}
+      <button class="btn sm" data-a="menu">☰</button></div></div>
+      <div class="wrap">
+      <div class="card"><p>${idle ? 'No estás dirigiendo a ningún equipo. Puedes asumir cualquier club o selección sin entrenador que acepte tu reputación, o esperar a que se abran otros puestos (el mundo sigue jugándose mientras tanto).' : 'Clubes y selecciones que hoy no tienen entrenador. Si asumes otro club dejas el actual; una selección puedes dirigirla a la par de tu club.'}</p>
+        <p class="muted small">La reputación sube al cumplir objetivos (sobre todo los de prioridad alta) y ganar títulos, y baja con los objetivos fallados y los despidos. ${last ? `Última temporada: ${H.esc(last.pos)}${last.trophies.length ? ' · 🏆 ' + H.esc(last.trophies.join(', ')) : ''}.` : ''}</p></div>
+      <h3 style="margin:14px 0 8px">Clubes sin entrenador</h3>${this.vacancyCards(false)}
+      <h3 style="margin:14px 0 8px">Selecciones sin entrenador</h3>${this.vacancyCards(true)}
+      <div class="btns" style="justify-content:center;margin:20px 0 40px"><button class="btn" data-a="home">Volver al inicio</button></div></div>`;
   }
 
   // ---------- flujo de semanas ----------
@@ -685,6 +723,7 @@ class App {
       const offersBefore = c.offers.length;
       const r = this.finishWeek();
       if (r === 'season-end') { this.seasonEnd(); return; }
+      if (c.alerts?.length) { this.careerAlerts(); return; }
       if (c.offers.length > offersBefore) this.toast('Llegó una oferta por un jugador (ver Fichajes)');
       w.prepareWeek();
       const nx = w.fixturesOfWeek().find(x => isMine(w, x.f));
@@ -707,19 +746,36 @@ class App {
     if (r === 'season-end') { this.pendingSeasonEnd = true; }
     this.screen = 'summary'; this.render();
   }
+  /** Asumir un club o una selección vacante */
+  takeJob(id: string, isNat: boolean) {
+    const w = this.w!; const c = career(w);
+    // si la temporada ya terminó, el nuevo cargo empieza con la temporada siguiente
+    if (w.s.week >= 52) { w.endSeason(); newSeasonCareer(w); }
+    const msg = isNat ? takeNationJob(w, id) : takeClub(w, id);
+    if (msg) { this.toast(msg, true); this.render(); return; }
+    this.save(); this.screen = 'career';
+    if (isNat) { this.ctx = 'nation'; this.tab = 'nhome'; } else { this.ctx = 'club'; this.tab = c.sponsor ? 'home' : 'finance'; }
+    this.render(); this.toast(`Nuevo cargo: ${TEAM[id].name}${!isNat && !c.sponsor ? '. Elige un sponsor en Finanzas.' : ''}`);
+  }
   pendingSeasonEnd = false;
   seasonEnd() {
     const w = this.w!;
     const c = career(w);
-    const done = c.seasons.find(x => x.year === w.s.year);
-    const res = done ? { pos: done.pos, trophies: done.trophies, prize: 0, obj: c.objectives } : careerSeasonEnd(w);
+    const done = c.endedYear === w.s.year ? c.seasons.find(x => x.year === w.s.year) || { pos: '—', trophies: [] } : null;
+    const club0 = c.clubless ? null : c.team; const nat0 = c.nation?.id ?? null;
+    const res = done ? { pos: done.pos, trophies: done.trophies, prize: 0, obj: c.objectives, nat: null, rep: [repOf(w), repOf(w)] as [number, number] } : careerSeasonEnd(w);
+    const lostClub = club0 && c.clubless; const lostNat = res.nat && !res.nat.kept;
+    const dr = res.rep[1] - res.rep[0];
     this.modal(`<h2>Fin de la temporada ${w.s.year}/${String(w.s.year + 1).slice(2)}</h2>
+      ${club0 ? `<h3>${H.badge(club0, 20)} ${H.esc(TEAM[club0].name)}</h3>
       <p>${res.trophies.length ? `🏆 Títulos: <b>${res.trophies.join(', ')}</b>` : 'Sin títulos esta temporada.'}</p>
       <p>Posición: ${res.pos}${res.prize ? ` · Premios: ${H.money(res.prize)}` : ''}</p>
-      ${res.obj.map(o => `<div>${o.met ? '✅' : '❌'} ${H.esc(o.text)}</div>`).join('')}
-      <p>Confianza de la directiva: <b>${Math.round(c.board)}%</b></p>
+      ${this.objList(res.obj, true)}
+      <p>Confianza de la directiva: <b>${Math.round(c.board)}%</b>${lostClub ? ' · <b style="color:var(--red)">te despidieron</b>' : ''}</p>` : ''}
+      ${res.nat ? `<h3 style="margin-top:10px">${H.badge(res.nat.id, 20)} ${H.esc(TEAM[res.nat.id].name)}</h3>${this.objList(res.nat.obj, true)}${lostNat ? '<p><b style="color:var(--red)">La federación decidió no seguir contigo.</b></p>' : ''}` : nat0 ? '' : ''}
+      <p style="margin-top:10px">Reputación como entrenador: <b>⭐ ${res.rep[1]}</b> ${dr ? `<span style="color:${dr > 0 ? 'var(--acc)' : 'var(--red)'}">(${dr > 0 ? '+' : ''}${dr})</span>` : ''}</p>
       <h3 style="margin-top:12px">Campeones</h3>${w.s.comps.filter(x => x.champion).map(x => `<div>${H.badge(x.champion!, 18)} ${H.esc(TEAM[x.champion!].name)} · <span class="muted">${COMP[x.id].name}</span></div>`).join('')}
-      <div class="btns" style="margin-top:14px"><button class="btn pri" data-a="seasonNext">${c.fired ? 'Continuar' : 'Comenzar la nueva temporada ▸'}</button></div>`);
+      <div class="btns" style="margin-top:14px"><button class="btn pri" data-a="seasonNext">${unemployed(w) ? 'Buscar trabajo ▸' : 'Comenzar la nueva temporada ▸'}</button></div>`);
   }
 
   // ---------- eventos ----------
@@ -731,7 +787,7 @@ class App {
     const a = el.dataset.a!, id = el.dataset.id!; const w = this.w;
     switch (a) {
       case 'home': this.w = null; this.screen = 'start'; this.closeModal(); this.render(); return;
-      case 'continue': if (this.load()) { this.screen = this.w!.s.mode === 'career' ? 'career' : 'free'; this.tab = 'home'; this.compSel = null; if (!this.resumeLive()) this.render(); } return;
+      case 'continue': if (this.load()) { this.screen = this.w!.s.mode === 'career' ? (unemployed(this.w!) ? 'fired' : 'career') : 'free'; this.tab = 'home'; this.compSel = null; if (this.w!.s.mode === 'career' && career(this.w!).clubless) { this.ctx = 'nation'; this.tab = 'nhome'; } if (!this.resumeLive()) this.render(); } return;
       case 'newCareer': this.screen = 'setup'; this.setupTeam = null; this.render(); return;
       case 'newFree': store.del(LIVE_SAVE); this.w = createWorld(Math.floor(Math.random() * 1e9)); this.w.s.mode = 'free'; this.compSel = null; this.screen = 'free'; this.save(); this.render(); return;
       case 'help': this.modal(HELP); return;
@@ -755,15 +811,13 @@ class App {
         this.screen = 'career'; this.render(); return;
       }
       case 'ctx': { this.ctx = id as any; this.tab = id === 'nation' ? (career(w!).nation ? 'nhome' : 'ntake') : 'home'; this.screen = 'career'; this.render(); return; }
-      case 'advance': if (!w) return; if (!career(w).sponsor && w.s.week === 0) { this.toast('Primero elige un sponsor en Finanzas', true); this.tab = 'finance'; this.render(); return; } this.advanceCareer(); return;
+      case 'advance': if (!w) return; if (!career(w).clubless && !career(w).sponsor && w.s.week === 0) { this.toast('Primero elige un sponsor en Finanzas', true); this.tab = 'finance'; this.render(); return; } this.advanceCareer(); return;
       case 'squadView': this.squadView = id as any; this.render(); return;
       case 'autoLineup': w!.s.clubs[career(w!).team].lineup = null; this.render(); return;
       case 'tactic': { const club = w!.s.clubs[this.screen === 'prep' && this.prep ? mySide(w!, this.prep.f) : el.dataset.team || career(w!).team]; (club.tactics as any)[el.dataset.k!] = el.dataset.v; this.render(); return; }
       case 'train': { const c = career(w!); (c.training as any)[el.dataset.k!] = el.dataset.v; this.render(); return; }
-      case 'takeNation': { const c = career(w!); const sel = (document.getElementById('takeNat') as HTMLSelectElement)?.value; if (!sel) return;
-        c.nation = newNation(w!, sel); nationNewSeason(w!, c.nation); w!.news(`${c.manager} asume también como entrenador de la selección de ${TEAM[sel].name}.`, 'board', sel); this.ctx = 'nation'; this.tab = 'nhome'; this.save(); this.render(); return; }
-      case 'leaveNation': { const c = career(w!); if (!c.nation) return; this.modal(`<h2>¿Dejar la selección?</h2><p>Dejas de dirigir a ${H.esc(TEAM[c.nation.id].name)}. Su presupuesto y sus obras quedan en la federación.</p><div class="btns"><button class="btn red" data-a="leaveNationOk">Dejar la selección</button><button class="btn" data-a="closeModal">Cancelar</button></div>`); return; }
-      case 'leaveNationOk': { const c = career(w!); if (c.nation) { w!.news(`${c.manager} deja la selección de ${TEAM[c.nation.id].name}.`, 'board', c.nation.id); w!.s.clubs[c.nation.id].lineup = undefined as any; c.nation = null; } this.closeModal(); this.tab = 'home'; this.ctx = 'club'; this.save(); this.render(); return; }
+      case 'leaveNation': { const c = career(w!); if (!c.nation) return; this.modal(`<h2>¿Renunciar a la selección?</h2><p>Dejas de dirigir a ${H.esc(TEAM[c.nation.id].name)}${c.clubless ? ' y quedas sin equipo' : ''}. Su presupuesto y sus obras quedan en la federación.</p><div class="btns"><button class="btn red" data-a="leaveNationOk">Renunciar</button><button class="btn" data-a="closeModal">Cancelar</button></div>`); return; }
+      case 'leaveNationOk': { resignNation(w!); this.closeModal(); this.save(); if (unemployed(w!)) this.screen = 'fired'; else { this.tab = 'home'; this.ctx = 'club'; } this.render(); return; }
       case 'nupgrade': { const n = career(w!).nation!; const msg = nationStartUpgrade(w!, n, id as NInfra); if (msg) this.toast(msg, true); else this.save(); this.render(); return; }
       case 'nprog': { const n = career(w!).nation!; n.programs[id as NProgram] = !n.programs[id as NProgram]; this.save(); this.render(); return; }
       case 'ngrant': { const n = career(w!).nation!; const msg = giveGrant(w!, n, +id); if (msg) this.toast(msg, true); else { this.toast('Beca entregada: +4 de potencial'); this.save(); } this.render(); return; }
@@ -813,19 +867,40 @@ class App {
       case 'summaryBack': {
         this.summary = null;
         if (this.pendingPrep && w!.s.mode === 'career' && this.prep) { this.pendingPrep = false; this.screen = 'prep'; this.render(); return; }
-        if (w!.s.mode === 'career') { this.screen = 'career'; this.tab = 'home'; this.render(); if (this.pendingSeasonEnd) { this.pendingSeasonEnd = false; this.seasonEnd(); } }
+        if (w!.s.mode === 'career') { this.screen = 'career'; this.tab = career(w!).clubless ? 'nhome' : 'home'; this.render(); if (this.pendingSeasonEnd) { this.pendingSeasonEnd = false; this.seasonEnd(); } else this.careerAlerts(); }
         else { this.screen = 'free'; this.render(); }
         return;
       }
       case 'seasonNext': {
         this.closeModal(); const c = career(w!);
-        if (c.fired) { this.screen = 'fired'; this.render(); return; }
-        w!.endSeason(); newSeasonCareer(w!); this.save(); this.tab = 'finance'; this.screen = 'career'; this.render(); this.toast('Nueva temporada: elige sponsor y revisa el plantel.'); return;
+        if (unemployed(w!)) { this.save(); this.screen = 'fired'; this.render(); return; }
+        w!.endSeason(); newSeasonCareer(w!); this.save();
+        if (c.clubless) { this.ctx = 'nation'; this.tab = 'nhome'; } else { this.ctx = 'club'; this.tab = 'finance'; }
+        this.screen = 'career'; this.render(); this.toast(c.clubless ? 'Nueva temporada con la selección.' : 'Nueva temporada: elige sponsor y revisa el plantel.'); return;
       }
-      case 'takeJob': {
-        const c = career(w!); c.team = id; c.fired = false; c.board = 55; c.offers = []; c.upgrades = []; c.shortlist = []; c.sponsor = null;
-        w!.news(`${c.manager} es el nuevo entrenador de ${TEAM[id].name}.`, 'board', id);
-        w!.endSeason(); newSeasonCareer(w!); this.save(); this.tab = 'finance'; this.screen = 'career'; this.render(); return;
+      case 'jobs': this.screen = 'fired'; this.closeModal(); this.render(); return;
+      case 'jobsBack': this.screen = 'career'; this.render(); return;
+      case 'takeClubJob': case 'takeNatJob': {
+        const c = career(w!); const isNat = a === 'takeNatJob';
+        const leaving = !isNat && !c.clubless ? c.team : null;
+        if (leaving) { this.modal(`<h2>¿Dejar ${H.esc(TEAM[leaving].name)}?</h2><p>Para dirigir a ${H.esc(TEAM[id].name)} tienes que dejar tu club actual.</p><div class="btns"><button class="btn pri" data-a="takeClubJobOk" data-id="${id}">Asumir ${H.esc(TEAM[id].name)}</button><button class="btn" data-a="closeModal">Cancelar</button></div>`); return; }
+        this.takeJob(id, isNat); return;
+      }
+      case 'takeClubJobOk': this.closeModal(); this.takeJob(id, false); return;
+      case 'jobWait': {
+        const ww = w!;
+        for (let i = 0; i < 4; i++) {
+          if (ww.s.week >= 52) { ww.endSeason(); newSeasonCareer(ww); }
+          ww.prepareWeek();
+          if (this.finishWeek() === 'season-end') { idleSeasonEnd(ww); break; }
+        }
+        this.save(); this.render(); this.toast(`Pasaron unas semanas: ${weekLabel(ww.s.year, ww.s.week)}`); return;
+      }
+      case 'resignClub': { const c = career(w!); this.modal(`<h2>¿Renunciar a ${H.esc(TEAM[c.team].name)}?</h2><p>Dejas el club${c.nation ? ' y sigues solo con la selección' : ' y quedas sin equipo'}. Renunciar cuando las cosas van mal cuesta poca reputación; dejar un proyecto que funciona, algo más.</p><div class="btns"><button class="btn red" data-a="resignClubOk">Renunciar</button><button class="btn" data-a="closeModal">Cancelar</button></div>`); return; }
+      case 'resignClubOk': {
+        resignClub(w!); this.closeModal(); this.save();
+        if (unemployed(w!)) { this.screen = 'fired'; } else { this.ctx = 'nation'; this.tab = 'nhome'; this.screen = 'career'; }
+        this.render(); return;
       }
       // modo libre
       case 'watch': {
@@ -1024,7 +1099,8 @@ const HELP = `<h2>Cómo jugar</h2>
 <li><b>Entrenamiento:</b> intensidad y enfoque; los jóvenes progresan hacia su potencial.</li>
 <li><b>Fichajes:</b> el libro de pases abre en pretemporada (jul-sep) y en enero. Los agentes libres se fichan siempre. Ojo con el tope salarial del Top 14 y la Premiership.</li>
 <li><b>Finanzas:</b> elige sponsor, fija el precio de la entrada y mejora estadio, centro de entrenamiento, academia y departamento médico.</li>
-<li><b>Directiva:</b> fija objetivos según el nivel del club. Si la confianza baja demasiado, te despiden.</li>
+<li><b>Directiva y objetivos:</b> cada temporada hay varios objetivos con prioridad alta, media o baja (liga, copa europea, finanzas, cantera). Los de prioridad alta pesan mucho más. Si la confianza se derrumba te despiden, incluso a mitad de temporada.</li>
+<li><b>Reputación y puestos vacantes:</b> tu reputación como entrenador sube con objetivos cumplidos y títulos, y baja con fracasos y despidos. Puedes renunciar cuando quieras y asumir clubes o selecciones sin entrenador que acepten tu reputación.</li>
 </ul>
 <h3>Modo libre</h3>
 <p>Avanza la temporada mundial semana a semana o de una vez. Mira en vivo cualquier partido, explora la base de jugadores y arma torneos personalizados con clubes o selecciones.</p>

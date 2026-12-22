@@ -178,3 +178,40 @@ describe('Carrera con selección', () => {
     expect(career(w).nation?.objectives.length ?? 1).toBeGreaterThan(0);
   }, 90000);
 });
+
+describe('Carrera: despidos, renuncias y vacantes', () => {
+  it('objetivos con prioridad, despido a mitad de temporada, renuncia y nuevo cargo según reputación', async () => {
+    const C = await import('../src/sim/career');
+    const w = createWorld(31); C.newCareer(w, 'pau', 'Test', 'ESP');
+    const c = C.career(w);
+    // varios objetivos con prioridades distintas
+    expect(c.objectives.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(c.objectives.map(o => o.prio)).size).toBeGreaterThanOrEqual(2);
+    expect(c.nation!.objectives.some(o => o.prio === 3)).toBe(true);
+    expect(c.rep).toBeGreaterThan(50);
+    // la directiva pierde la paciencia a mitad de temporada
+    for (let i = 0; i < 9; i++) { w.prepareWeek(); w.simulateWeek(); C.careerWeek(w); w.endWeek(() => 1, () => null); }
+    const rep0 = C.repOf(w);
+    c.board = 5; C.careerWeek(w);
+    expect(c.clubless).toBe(true);
+    expect(c.alerts!.length).toBeGreaterThan(0);
+    expect(C.repOf(w)).toBeLessThan(rep0);
+    // sigue con la selección
+    expect(C.myTeams(w)).toEqual(['ESP']);
+    expect(C.unemployed(w)).toBe(false);
+    // el club que dejó queda vacante, pero no lo vuelve a tomar esta temporada; uno muy grande no lo acepta
+    expect(c.vacancies!.some(v => v.id === 'pau')).toBe(true); expect(C.vacancyList(w).some(v => v.id === 'pau')).toBe(false);
+    c.vacancies!.push({ id: 'tou', until: w.s.year * 52 + w.s.week + 10 }, { id: 'zeb', until: w.s.year * 52 + w.s.week + 10 });
+    expect(C.takeClub(w, 'tou')).not.toBe('');
+    expect(C.takeClub(w, 'zeb')).toBe('');
+    expect(c.team).toBe('zeb'); expect(c.clubless).toBe(false);
+    expect(c.objectives.length).toBeGreaterThanOrEqual(3);
+    // renuncias
+    C.resignNation(w); expect(c.nation).toBe(null);
+    C.resignClub(w); expect(C.unemployed(w)).toBe(true);
+    // el mundo sigue sin el usuario y al final de temporada aparecen vacantes
+    for (let i = 0; i < 60; i++) { w.prepareWeek(); if (w.s.week >= 52) break; w.simulateWeek(); C.careerWeek(w); if (w.endWeek(() => 1, () => null) === 'season-end') break; }
+    C.idleSeasonEnd(w);
+    expect(C.vacancyList(w).length).toBeGreaterThan(3);
+  }, 90000);
+});

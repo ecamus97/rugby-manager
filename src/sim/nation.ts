@@ -22,7 +22,8 @@ export const NPROGRAMS = {
 } as const;
 export type NProgram = keyof typeof NPROGRAMS;
 
-export interface NObjective { text: string; kind: 'rank' | 'rwc' | 'qual'; target: number; met?: boolean }
+export interface NObjective { text: string; kind: 'rank' | 'rwc' | 'qual' | 'pos' | 'budget'; target: number; comp?: string; prio?: 1 | 2 | 3; met?: boolean }
+const PRIO_BOARD: Record<number, [number, number]> = { 1: [16, -24], 2: [9, -12], 3: [5, -5] };
 export interface NationCareer {
   id: string; budget: number; board: number;
   infra: Record<NInfra, number>; upgrades: { kind: NInfra; weeks: number; total: number }[];
@@ -82,13 +83,23 @@ function graduates(w: World, n: NationCareer) {
 function nationObjectives(w: World, n: NationCareer): NObjective[] {
   const out: NObjective[] = []; const r = rankOf(w, n.id) || 30; const y = w.s.year;
   const t = r <= 3 ? r : r <= 10 ? r - 1 : r - 2;
-  out.push({ text: t === 1 ? 'Terminar la temporada como número 1 del ranking mundial' : `Terminar la temporada en el top ${t} del ranking mundial`, kind: 'rank', target: Math.max(1, t) });
   const rwc = w.s.comps.find(c => c.id === 'rwc');
-  if (isRwcYear(y) && rwc?.teams.includes(n.id)) {
+  const rwcYear = isRwcYear(y) && !!rwc?.teams.includes(n.id);
+  out.push({ text: t === 1 ? 'Terminar la temporada como número 1 del ranking mundial' : `Terminar la temporada en el top ${t} del ranking mundial`, kind: 'rank', target: Math.max(1, t), prio: rwcYear ? 2 : 1 });
+  if (rwcYear) {
     const [tg, txt] = r <= 4 ? [3, 'Llegar a semifinales del Mundial'] : r <= 8 ? [2, 'Llegar a cuartos de final del Mundial'] : r <= 16 ? [1, 'Pasar la fase de grupos del Mundial'] : [0, 'Ganar al menos un partido en el Mundial'];
-    out.push({ text: txt, kind: 'rwc', target: tg });
+    out.push({ text: txt, kind: 'rwc', target: tg, prio: 1 });
   }
-  if (isRwcYear(y + 1) && y + 1 > 2027 && !w.s.rwc.direct.includes(n.id)) out.push({ text: `Clasificar al Mundial ${y + 1}`, kind: 'qual', target: 1 });
+  if (isRwcYear(y + 1) && y + 1 > 2027 && !w.s.rwc.direct.includes(n.id)) out.push({ text: `Clasificar al Mundial ${y + 1}`, kind: 'qual', target: 1, prio: 1 });
+  // el torneo más importante que juega en la temporada (Seis Naciones, Rugby Championship, etc.)
+  const tour = w.s.comps.filter(c => COMP[c.id]?.national && c.teams.includes(n.id) && c.id !== 'rwc' && !c.id.startsWith('q_') && COMP[c.id].format.kind === 'league' && !c.groups?.length && c.teams.length >= 3)
+    .sort((a, b) => COMP[b.id].prize - COMP[a.id].prize)[0];
+  if (tour) {
+    const rk = tour.teams.slice().sort((a, b) => w.teamStrength(b) - w.teamStrength(a)).indexOf(n.id) + 1;
+    const tg = rk <= 1 ? 1 : Math.min(tour.teams.length - 1, rk);
+    out.push({ text: tg === 1 ? `Ganar ${COMP[tour.id].name}` : `Terminar entre los ${tg} primeros de ${COMP[tour.id].name}`, kind: 'pos', comp: tour.id, target: tg, prio: 2 });
+  }
+  out.push({ text: 'Cerrar la temporada con el presupuesto de la federación en positivo', kind: 'budget', target: 0, prio: 3 });
   return out;
 }
 
@@ -157,6 +168,8 @@ export function nationSeasonEnd(w: World, n: NationCareer): boolean {
   const r = rankOf(w, n.id);
   for (const o of n.objectives) {
     if (o.kind === 'rank') o.met = r > 0 && r <= o.target;
+    else if (o.kind === 'budget') o.met = n.budget >= o.target;
+    else if (o.kind === 'pos') { const cs = w.s.comps.find(c => c.id === o.comp); if (!cs) continue; const i = w.table(cs).findIndex(x => x.team === n.id) + 1; o.met = cs.champion === n.id || (i > 0 && i <= o.target); }
     else if (o.kind === 'qual') { const fqt = w.s.comps.find(c => c.id === 'q_rep')?.champion; o.met = (w.s.rwc.qualified[w.s.year + 1] || [...w.s.rwc.direct, ...(fqt ? [fqt] : [])]).includes(n.id); }
     else {
       const cs = w.s.comps.find(c => c.id === 'rwc');
@@ -169,12 +182,22 @@ export function nationSeasonEnd(w: World, n: NationCareer): boolean {
       }
       o.met = o.target === 0 ? wins > 0 : reached >= o.target || cs.champion === n.id;
     }
-    n.board = clamp(n.board + (o.met ? 15 : -18), 0, 100);
+    const [up, down] = PRIO_BOARD[o.prio ?? 1];
+    n.board = clamp(n.board + (o.met ? up : down), 0, 100);
   }
   if (trophies.length) n.board = clamp(n.board + 10 * trophies.length, 0, 100);
   if (n.budget < 0) n.board = clamp(n.board - 10, 0, 100);
   const balance = r2(Object.values(n.season).reduce((a, b) => a + b, 0));
   n.seasons.push({ year: w.s.year, rank: r, trophies, board: Math.round(n.board), balance });
-  if (n.board < 15) { w.news(`La federación de ${TEAM[n.id].name} decidió no seguir contigo como entrenador de la selección.`, 'board', n.id); return false; }
+  if (n.board < 20) { w.news(`La federación de ${TEAM[n.id].name} decidió no seguir contigo como entrenador de la selección.`, 'board', n.id); return false; }
   return true;
+}
+
+/** Cuánto cambia la reputación del entrenador por la temporada de la selección (objetivos y títulos) */
+export function nationRepDelta(n: NationCareer): number {
+  let d = 0;
+  for (const o of n.objectives) d += o.met ? [0, 1.6, 0.8, 0.4][o.prio ?? 1] : [0, -1.8, -0.8, -0.3][o.prio ?? 1];
+  const last = n.seasons[n.seasons.length - 1];
+  if (last) d += last.trophies.length * 1.5;
+  return d;
 }
