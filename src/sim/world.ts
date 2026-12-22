@@ -1,7 +1,7 @@
 // Mundo: jugadores, clubes, competencias, calendario y temporadas
 import { TEAMS, TEAM, type TeamDef } from '../data/teams';
 import { nationBoost } from './nation';
-import { COMPS, COMP, SEASON_WEEKS, EUROPE, REGION, QUAL_ZONE, BASE_SLOTS, RWC2027_POOLS, RWC_HOSTS, isRwcYear, registerCustom, type CompDef, type CustomDef } from '../data/competitions';
+import { COMPS, COMP, SEASON_WEEKS, TRANSFER_WEEKS, EUROPE, REGION, QUAL_ZONE, BASE_SLOTS, RWC2027_POOLS, RWC_HOSTS, isRwcYear, registerCustom, type CompDef, type CustomDef } from '../data/competitions';
 import { REAL_PLAYERS_RAW } from '../data/realPlayers';
 import { CLUB_NAT_MIX, BROKEN_SURNAMES, namePool } from '../data/names';
 import { RNG } from './rng';
@@ -347,6 +347,8 @@ export class World {
     const played = new Set<string>();
     for (const c of this.s.comps) for (const f of c.fixtures) if (f.week === this.s.week && f.played) { played.add(f.home); played.add(f.away); }
     for (const p of this.s.players) if (p.susp > 0 && p.club && played.has(p.club)) p.susp--;
+    // en el período de pases, los clubes también fichan agentes libres
+    if (TRANSFER_WEEKS(this.s.week)) this.aiSignFreeAgents(0.06);
     this.s.week++;
     this.s.callups = {};
     if (this.s.week >= SEASON_WEEKS) return 'season-end';
@@ -851,6 +853,7 @@ export class World {
     this.evolveTalent();
     this.ensureNationPools();
     this.reindex();
+    this.aiSignFreeAgents(0.35);
     for (const t of TEAMS) if (!t.national && !t.gone && this.userClub() !== t.id) this.aiFillSquad(t.id);
     // nuevos agentes libres para que el mercado no se vacíe
     const nFree = this.s.players.filter(p => !p.club).length;
@@ -858,6 +861,45 @@ export class World {
     this.reindex();
     if (isRwcYear(this.s.year + 1) && this.s.year + 1 > 2027) this.finalizeRwc(this.s.year + 1);
     this.startSeason(this.s.year + 1);
+  }
+  /** Los clubes de la IA fichan agentes libres que les sirven: mejores que el último de su puesto y acordes a su nivel.
+   *  chance: probabilidad de que cada agente libre interesante firme en esta pasada (no todos encuentran club). */
+  aiSignFreeAgents(chance: number) {
+    const user = this.userClub();
+    const fas = this.s.players.filter(p => !p.club && p.age <= 34 && p.inj < 8).sort((a, b) => ovr(b) - ovr(a));
+    if (!fas.length) return;
+    // por club: tamaño del plantel y el peor de cada puesto
+    type CI = { t: TeamDef; size: number; worst: Record<string, Player | undefined>; count: Record<string, number> };
+    const info = new Map<string, CI>();
+    for (const t of TEAMS) if (!t.national && !t.gone && t.id !== user) info.set(t.id, { t, size: 0, worst: {}, count: {} });
+    for (const p of this.s.players) {
+      const ci = p.club ? info.get(p.club) : undefined; if (!ci) continue;
+      ci.size++; ci.count[p.pos] = (ci.count[p.pos] || 0) + 1;
+      const w0 = ci.worst[p.pos]; if (!w0 || ovr(p) < ovr(w0)) ci.worst[p.pos] = p;
+    }
+    let signed = 0;
+    for (const fa of fas) {
+      if (!this.rng.chance(chance)) continue;
+      const o = ovr(fa);
+      // clubes a los que les sirve y que le pueden ofrecer algo acorde (ni muy por encima ni muy por debajo de su nivel)
+      const cands = [...info.values()].filter(ci => {
+        if (o > ci.t.rep + 3 || o < ci.t.rep - 18) return false;
+        const wp = ci.worst[fa.pos]; const short = (ci.count[fa.pos] || 0) < SQUAD_TEMPLATE[fa.pos];
+        if (ci.size >= 52) return !!wp && o > ovr(wp) + 4; // plantel lleno: solo si es claramente mejor que el último del puesto
+        return short || !wp || o > ovr(wp) + 1;
+      });
+      if (!cands.length) continue;
+      // prefiere clubes de su país y los de más nivel
+      cands.sort((a, b) => (Number(b.t.nat === fa.nat) * 6 + b.t.rep) - (Number(a.t.nat === fa.nat) * 6 + a.t.rep));
+      const ci = this.rng.pick(cands.slice(0, 3));
+      if (ci.size >= 52) { const out = ci.worst[fa.pos]!; out.club = null; out.contract = 0; ci.size--; ci.count[fa.pos]--; }
+      fa.club = ci.t.id; fa.contract = 1 + this.rng.int(fa.age >= 32 ? 1 : 3); fa.wage = baseWage(fa);
+      ci.size++; ci.count[fa.pos] = (ci.count[fa.pos] || 0) + 1;
+      const wp = ci.worst[fa.pos]; if (!wp || !wp.club || o < ovr(wp)) ci.worst[fa.pos] = fa;
+      if (o >= 76 || (fa.real && o >= 68)) this.news(`✍️ ${ci.t.name} ficha a ${fa.fn} ${fa.ln} (${fa.pos}, ${o}), que estaba libre.`, 'transfer', ci.t.id);
+      signed++;
+    }
+    if (signed) this.invalidate();
   }
   aiFillSquad(team: string) {
     const t = TEAM[team]; const sq = this.squad(team);
