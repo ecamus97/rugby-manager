@@ -9,7 +9,7 @@ import {
   newCareer, career, newSeasonCareer, careerWeek, careerSeasonEnd, trainMul, trainFocus, leagueOf, wageBill, SALARY_CAP,
   tryBuy, acceptOffer, releasePlayer, renew, renewCost, askingFee, wageDemand, marketSearch, myFixtures, startUpgrade, upgradeCost,
   INFRA_NAME, INFRA_DESC, TRAIN_FOCUS, canTrade, isMine, mySide, counterOffer, type Infra, type CareerState,
-  repOf, PRIO_CLASS, PRIO_NAME, vacancyList, unemployed, takeClub, takeNationJob, resignClub, resignNation, idleSeasonEnd,
+  repOf, ticketEstimate, PRIO_CLASS, PRIO_NAME, vacancyList, unemployed, takeClub, takeNationJob, resignClub, resignNation, idleSeasonEnd,
 } from './sim/career';
 import { Pitch } from './render/pitch';
 import { NINFRA_NAME, NINFRA_DESC, NPROGRAMS, newNation, nationNewSeason, nationUpgradeCost, nationStartUpgrade, grantCost, giveGrant, fedScale, nationBoost, type NInfra, type NProgram } from './sim/nation';
@@ -154,6 +154,8 @@ class App {
   header(): string {
     const w = this.w!; const c = career(w); const club = w.s.clubs[c.team];
     const n = c.nation; if (this.ctx === 'nation' && !n && this.tab !== 'ntake') this.ctx = 'club';
+    // la pestaña manda: las de la selección empiezan con "n"
+    this.ctx = this.tab.startsWith('n') ? 'nation' : 'club';
     if (c.clubless && n) this.ctx = 'nation'; // sin club: solo la selección
     const nat = this.ctx === 'nation' && n;
     const cur = nat ? n!.id : c.team;
@@ -369,8 +371,13 @@ class App {
           : `<p class="muted">Elige uno para esta temporada:</p>${c.sponsorOffers.map((s, i) => `<div class="card" style="padding:10px;margin-bottom:6px"><div class="spread"><b>${H.esc(s.name)}</b><button class="btn sm pri" data-a="sponsor" data-id="${i}">Firmar</button></div><div class="small">${H.money(s.base)}/temporada${s.winBonus ? ` + ${H.money(s.winBonus)} por victoria` : ''}${s.objBonus ? ` + ${H.money(s.objBonus)} por objetivo` : ''} · ${s.years} temp.</div><div class="muted small">${s.desc}</div></div>`).join('')}`}
         <h3 style="margin-top:14px">Precio de la entrada</h3>
         <div class="row"><input type="range" min="15" max="90" step="5" value="${c.ticket}" data-a="ticket" style="flex:1"/><b id="ticketV">${c.ticket} €</b></div>
-        <p class="muted small">Más caro deja más plata por hincha, pero llena menos el estadio.</p></div>
+        <p class="small" id="ticketEst">${this.ticketText(c.ticket)}</p>
+        <p class="muted small">Más caro deja más plata por hincha, pero llena menos el estadio. La estimación es para un partido de liga; en las eliminatorias va más gente.</p></div>
     </div>`;
+  }
+  ticketText(price: number): string {
+    const e = ticketEstimate(this.w!, price);
+    return `≈ ${e.att.toLocaleString('es-CL')} espectadores (${Math.round(e.att / e.cap * 100)}% del estadio) · ≈ <b>${H.money(e.perMatch)}</b> por partido${e.left ? ` · ≈ <b>${H.money(e.season)}</b> en los ${e.left} partidos de local que quedan` : ''}`;
   }
   clubTab(): string {
     const w = this.w!; const c = career(w); const club = w.s.clubs[c.team]; const t = TEAM[c.team];
@@ -811,7 +818,7 @@ class App {
         this.screen = 'career'; this.render(); return;
       }
       case 'ctx': { this.ctx = id as any; this.tab = id === 'nation' ? (career(w!).nation ? 'nhome' : 'ntake') : 'home'; this.screen = 'career'; this.render(); return; }
-      case 'advance': if (!w) return; if (!career(w).clubless && !career(w).sponsor && w.s.week === 0) { this.toast('Primero elige un sponsor en Finanzas', true); this.tab = 'finance'; this.render(); return; } this.advanceCareer(); return;
+      case 'advance': if (!w) return; if (!career(w).clubless && !career(w).sponsor && w.s.week === 0) { this.toast('Primero elige un sponsor en Finanzas del club', true); this.tab = 'finance'; this.ctx = 'club'; this.screen = 'career'; this.render(); return; } this.advanceCareer(); return;
       case 'squadView': this.squadView = id as any; this.render(); return;
       case 'autoLineup': w!.s.clubs[career(w!).team].lineup = null; this.render(); return;
       case 'tactic': { const club = w!.s.clubs[this.screen === 'prep' && this.prep ? mySide(w!, this.prep.f) : el.dataset.team || career(w!).team]; (club.tactics as any)[el.dataset.k!] = el.dataset.v; this.render(); return; }
@@ -966,7 +973,7 @@ class App {
       const id = +(document.querySelector('[data-a=savePlayer]') as HTMLElement)?.dataset.id!; const p = this.w?.pmap.get(id); const o = document.getElementById('peOvr');
       if (p && o) { const a = { ...p.a }; document.querySelectorAll<HTMLInputElement>('input[data-a=pe]').forEach(x => { if ((ATTRS as readonly string[]).includes(x.dataset.k!)) (a as any)[x.dataset.k!] = Math.max(20, Math.min(99, +x.value || 20)); }); o.textContent = String(ovr({ ...p, a })); }
     }
-    if (el.dataset?.a === 'ticket') { const v = document.getElementById('ticketV'); if (v) v.textContent = `${el.value} €`; }
+    if (el.dataset?.a === 'ticket') { const v = document.getElementById('ticketV'); if (v) v.textContent = `${el.value} €`; const est = document.getElementById('ticketEst'); if (est) est.innerHTML = this.ticketText(+el.value); }
     if (el.dataset?.a === 'mf' && el.type !== 'checkbox' && el.tagName !== 'SELECT') (this.market as any)[el.dataset.k!] = el.value;
   }
 

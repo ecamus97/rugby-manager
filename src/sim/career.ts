@@ -249,6 +249,22 @@ export function takeNationJob(w: World, id: string): string {
   return '';
 }
 
+/** Público estimado en un partido de local del club del usuario con ese precio de entrada */
+export function attendance(w: World, price: number, knockout = false) {
+  const c = career(w); const club = w.s.clubs[c.team]; const t = TEAM[c.team];
+  const cap = t.cap * (0.85 + club.infra.stadium * 0.06);
+  const fill = Math.min(1, 0.38 + club.fans / 200 + (c.board - 50) / 400 - (price - 35) / 120 + (knockout ? 0.2 : 0));
+  return Math.round(cap * Math.max(0.2, fill));
+}
+/** Recaudación estimada por entradas con ese precio: por partido y en lo que queda de temporada */
+export function ticketEstimate(w: World, price: number) {
+  const c = career(w); const t = TEAM[c.team];
+  const cap = Math.round(t.cap * (0.85 + w.s.clubs[c.team].infra.stadium * 0.06));
+  const att = attendance(w, price);
+  const left = w.s.comps.flatMap(x => x.fixtures).filter(f => f.home === c.team && !f.neutral && !f.played && f.week >= w.s.week).length;
+  return { att, cap, perMatch: att * price / 1e6, left, season: att * price / 1e6 * left };
+}
+
 function clubWeek(w: World) {
   const c = career(w); const club = w.s.clubs[c.team]; const t = TEAM[c.team];
   const detail: Record<string, number> = {};
@@ -260,9 +276,7 @@ function clubWeek(w: World) {
   // partido de local esta semana
   const home = w.s.comps.flatMap(x => x.fixtures).find(f => f.week === w.s.week && f.played && f.home === c.team && !f.neutral);
   if (home) {
-    const cap = t.cap * (0.85 + club.infra.stadium * 0.06);
-    const fill = Math.min(1, 0.38 + club.fans / 200 + (c.board - 50) / 400 - (c.ticket - 35) / 120 + (home.stage !== 'R' ? 0.2 : 0));
-    const att = Math.round(cap * Math.max(0.2, fill));
+    const att = attendance(w, c.ticket, home.stage !== 'R');
     detail['Entradas'] = att * c.ticket / 1e6;
     c.season['asistencia'] = (c.season['asistencia'] || 0) + att;
     c.season['partidosLocal'] = (c.season['partidosLocal'] || 0) + 1;
