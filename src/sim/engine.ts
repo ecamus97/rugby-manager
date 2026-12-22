@@ -241,6 +241,8 @@ export class Match {
   checkClock() {
     const end = this.half === 1 ? HALF : this.half === 2 ? FULL : this.half === 3 ? FULL + 600 : FULL + 1200;
     if (this.t < end) return;
+    // la conversión de un try (y un penal cobrado) se ejecutan aunque ya se haya cumplido el tiempo
+    if ((this.phase === 'conversion' || this.phase === 'penalty') && this.t < end + 240) return;
     if (!this.dead && this.t < end + 240) return;
     if (this.half === 1) {
       this.half = 2; this.t = HALF; this.phase = 'kickoff'; this.kickoffBy = 1 - this.kickoffBy0; this.x = 50;
