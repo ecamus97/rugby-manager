@@ -286,8 +286,10 @@ class App {
   }
   compsTab(): string {
     const w = this.w!; const c = career(w);
-    if (!this.compSel) this.compSel = leagueOf(w, c.team) || w.s.comps[0].id;
-    return `<div class="btns" style="justify-content:flex-end;margin-bottom:6px"><button class="btn sm" data-a="ranking">🌍 Ranking mundial</button></div><div class="tabs">${w.allComps().map(x => `<button class="${x.id === this.compSel ? 'on' : ''}" data-a="openComp" data-id="${x.id}">${COMP[x.id].short === 'CUS' ? H.esc(COMP[x.id].name) : COMP[x.id].name}</button>`).join('')}</div>` + this.compBody(w.allComps().find(x => x.id === this.compSel)!, c.team);
+    // si también dirige una selección, acá van solo las de clubes (las de selecciones están en su pestaña)
+    const list = c.nation ? w.allComps().filter(x => !COMP[x.id].national) : w.allComps();
+    if (!this.compSel || !list.some(x => x.id === this.compSel)) this.compSel = leagueOf(w, c.team) || list[0].id;
+    return `<div class="btns" style="justify-content:flex-end;margin-bottom:6px"><button class="btn sm" data-a="ranking">🌍 Ranking mundial</button></div><div class="tabs">${list.map(x => `<button class="${x.id === this.compSel ? 'on' : ''}" data-a="openComp" data-id="${x.id}">${COMP[x.id].short === 'CUS' ? H.esc(COMP[x.id].name) : COMP[x.id].name}</button>`).join('')}</div>` + this.compBody(list.find(x => x.id === this.compSel)!, c.team);
   }
   compBody(comp: CompState | undefined, me?: string): string {
     const w = this.w!; if (!comp) return '<p class="muted">Competencia no disponible esta temporada.</p>';
@@ -470,10 +472,12 @@ class App {
     if (sec === 'ncal') return `<div class="card"><h3>Calendario de ${H.esc(t.name)} ${w.s.year}/${String(w.s.year + 1).slice(2)}</h3>${fx.map(x => H.fixtureRow(w, x.f, { me: n.id, meta: `${weekLabel(w.s.year, x.f.week)} · ${H.compTitle(x.comp)} · ${x.f.stage === 'R' ? 'Fecha ' + x.f.round : x.f.stage}` })).join('') || '<p class="muted">Sin partidos.</p>'}
       <p class="muted small">Las fases finales y los clasificatorios aparecen a medida que se definen.</p></div>`;
     if (sec === 'ncomps') {
-      const comps = w.allComps().filter(x => x.teams.includes(n.id) || x.fixtures.some(f => f.home === n.id || f.away === n.id));
-      if (!comps.length) return `<div class="card"><p class="muted">${H.esc(t.name)} no juega torneos esta temporada.</p><button class="btn sm" data-a="ranking">🌍 Ranking mundial</button></div>`;
+      // todas las competencias de selecciones, primero las que juega la suya
+      const plays = (x: CompState) => x.teams.includes(n.id) || x.fixtures.some(f => f.home === n.id || f.away === n.id);
+      const comps = w.allComps().filter(x => COMP[x.id].national).sort((a, b) => Number(plays(b)) - Number(plays(a)));
+      if (!comps.length) return `<div class="card"><p class="muted">No hay torneos de selecciones esta temporada.</p><button class="btn sm" data-a="ranking">🌍 Ranking mundial</button></div>`;
       if (!this.compSel || !comps.some(x => x.id === this.compSel)) this.compSel = comps[0].id;
-      return `<div class="btns" style="justify-content:flex-end;margin-bottom:6px"><button class="btn sm" data-a="ranking">🌍 Ranking mundial</button></div><div class="tabs">${comps.map(x => `<button class="${x.id === this.compSel ? 'on' : ''}" data-a="openComp" data-id="${x.id}">${COMP[x.id].name}</button>`).join('')}</div>` + this.compBody(comps.find(x => x.id === this.compSel)!, n.id);
+      return `<div class="btns" style="justify-content:flex-end;margin-bottom:6px"><button class="btn sm" data-a="ranking">🌍 Ranking mundial</button></div><div class="tabs">${comps.map(x => `<button class="${x.id === this.compSel ? 'on' : ''}" data-a="openComp" data-id="${x.id}">${plays(x) ? H.badge(n.id, 14) + ' ' : ''}${COMP[x.id].name}</button>`).join('')}</div>` + this.compBody(comps.find(x => x.id === this.compSel)!, n.id);
     }
     if (sec === 'nyouth') {
       const youth = n.youth.map(y => ({ y, p: w.p(y.pid) })).filter(o => o.p).sort((a, b) => b.p!.pot - a.p!.pot);
@@ -829,7 +833,7 @@ class App {
       case 'nprog': { const n = career(w!).nation!; n.programs[id as NProgram] = !n.programs[id as NProgram]; this.save(); this.render(); return; }
       case 'ngrant': { const n = career(w!).nation!; const msg = giveGrant(w!, n, +id); if (msg) this.toast(msg, true); else { this.toast('Beca entregada: +4 de potencial'); this.save(); } this.render(); return; }
       case 'nautoLineup': { const n = career(w!).nation!; w!.s.clubs[n.id].lineup = undefined as any; w!.invalidate(); this.save(); this.render(); return; }
-      case 'openComp': this.compSel = id; this.compTab = 'table'; if (this.screen === 'career') { if (this.tab !== 'ncomps') { this.tab = 'comps'; this.ctx = 'club'; } } this.render(); return;
+      case 'openComp': this.compSel = id; this.compTab = 'table'; if (this.screen === 'career') { const toNat = !!career(w!).nation && !!COMP[id]?.national; this.tab = toNat ? 'ncomps' : 'comps'; this.ctx = toNat ? 'nation' : 'club'; } this.render(); return;
       case 'closeComp': this.compSel = null; this.render(); return;
       case 'compTab': this.compTab = id; this.render(); return;
       case 'player': this.playerModal(+id); return;
