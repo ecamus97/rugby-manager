@@ -32,6 +32,8 @@ export interface WorldState {
   leagueTeams?: Record<string, string[]>; // ligas con ascenso y descenso: equipos de la temporada
   customs: CustomDef[]; customComps: CompState[];
   ranking: Record<string, number>;
+  /** camadas por país: gen = calidad de la generación actual (va y viene), trend = mejora de largo plazo */
+  talent?: Record<string, { gen: number; trend: number }>;
   rwc: { auto: Record<number, string[]>; qualified: Record<number, string[]>; direct: string[]; rep: string[]; slots?: Record<string, number>; path?: { ps: string[]; aa: string[]; fqt: string[] } };
 }
 
@@ -64,6 +66,8 @@ export class World {
       c.groups = [{ name: 'Grupo Norte', teams: c.teams.filter(t => EUROPE.has(t)) }, { name: 'Grupo Sur', teams: c.teams.filter(t => !EUROPE.has(t)) }];
     }
     this.reindex();
+    // partidas antiguas: selecciones que se habían quedado sin jugadores
+    this.ensureNationPools();
   }
   allComps(): CompState[] { return [...this.s.comps, ...this.s.customComps]; }
   createCustom(def: CustomDef): CompState {
@@ -154,6 +158,62 @@ export class World {
       return res.filter(Boolean);
     }
     return this.autoLineup(pool);
+  }
+  /** Nivel de referencia de los juveniles de un país: prestigio de la selección + mejora acumulada + camada actual */
+  talent(nat: string) {
+    const t = (this.s.talent ||= {})[nat] ||= { gen: 0, trend: 0 };
+    return t;
+  }
+  nationTarget(nat: string) { return (TEAM[nat]?.national ? TEAM[nat].rep : 52) + this.talent(nat).trend; }
+  /** Potencial de un juvenil nuevo de ese país (clubRep: prestigio del club que lo forma, si tiene) */
+  youthPot(nat: string, clubRep: number | null, bonus = 0) {
+    const base = clubRep == null ? this.nationTarget(nat) : 0.8 * this.nationTarget(nat) + 0.2 * clubRep;
+    // los países con muchos clubes producen más juveniles, así que cada uno sale algo más bajo en promedio
+    const d = clubRep == null ? 7 : Math.min(17, Math.max(13, 11 + 0.45 * nClubs(nat)));
+    // la mayoría queda en profesional correcto; pocos llegan a internacional y muy pocos a figura
+    let pot = base - d + this.talent(nat).gen + this.rng.range(-8, 8) + bonus;
+    const r = this.rng.next();
+    if (r < 0.02) pot += 15; else if (r < 0.10) pot += 8; // los cracks que se escapan de la media
+    return Math.round(Math.max(42, Math.min(97, pot)));
+  }
+  /** Juvenil de 18-20 años con un potencial dado */
+  makeYouth(nat: string, pos: Pos, pot: number, club: string | null): Player {
+    const age = 18 + this.rng.int(3);
+    const p = makePlayer(this.rng, this.s.nextPid++, { nat, pos, ovr: Math.max(35, pot - 13 - (20 - age) * 2 - this.rng.range(0, 5)), age, club });
+    p.pot = Math.max(pot, ovr(p) + 2); p.contract = club ? 3 : 0;
+    return p;
+  }
+  /** Ningún país se queda sin jugadores: completa con juveniles de su rugby local */
+  ensureNationPools() {
+    const need: Record<Pos, number> = { P: 9, H: 5, L: 7, F: 7, N: 4, SH: 5, FH: 4, C: 7, W: 7, FB: 4 };
+    let added = false;
+    for (const t of TEAMS) {
+      if (!t.national || t.id === 'ARX') continue;
+      const pool = this.s.players.filter(p => p.nat === t.id && p.age <= 32);
+      for (const pos of POSITIONS) {
+        const have = pool.filter(p => p.pos === pos).length;
+        for (let i = have; i < need[pos]; i++) { this.s.players.push(this.makeYouth(t.id, pos, this.youthPot(t.id, null), null)); added = true; }
+      }
+    }
+    if (added) this.reindex();
+  }
+  /** Fin de temporada: las camadas cambian, los países chicos mejoran de a poco y nadie se queda sin jugadores */
+  evolveTalent() {
+    for (const t of TEAMS) {
+      if (!t.national || t.id === 'ARX') continue;
+      const tl = this.talent(t.id);
+      // camada: va y viene con ciclos de algunos años (desvío típico de unos 4 puntos de potencial)
+      tl.gen = Math.round((tl.gen * 0.72 + this.rng.gauss() * 2.7) * 10) / 10;
+      // mejora de largo plazo: los países que no son potencia crecen algo, sin llegar a pelearle a los de arriba
+      if (t.rep < 84) tl.trend = Math.min(t.rep < 70 ? 9 : 5, Math.max(-2, tl.trend + this.rng.range(-0.1, 0.65) * (t.rep < 70 ? 1 : 0.6)));
+      else tl.trend = Math.min(2, Math.max(-3, tl.trend + this.rng.range(-0.3, 0.3)));
+      tl.trend = Math.round(tl.trend * 100) / 100;
+      if (tl.gen >= 4.5 && t.rep >= 65) this.news(`✨ ${t.name} tiene una camada juvenil excepcional: se vienen años de muy buenos jugadores.`, 'info', t.id);
+      // el rugby local de cada país también produce algún juvenil todos los años (los de los clubes del juego salen de sus academias)
+      // países con pocos clubes en el juego: el resto de su rugby (ligas locales, otros clubes) aporta juveniles
+      const extra = Math.max(0, Math.round((t.rep >= 75 ? 10 : t.rep >= 60 ? 6 : 3) - 2.5 * nClubs(t.id)));
+      for (let i = 0; i < extra; i++) this.s.players.push(this.makeYouth(t.id, this.rng.pick(POSITIONS), this.youthPot(t.id, null), null));
+    }
   }
   nationPool(nat: string): Player[] {
     if (nat === 'ARX') {
@@ -779,13 +839,15 @@ export class World {
       const youth = 2 + (isUser ? club.infra.academy - 1 : this.rng.int(2));
       for (let i = 0; i < youth; i++) {
         const pos = this.rng.pick(POSITIONS);
-        const p = makePlayer(this.rng, this.s.nextPid++, { nat: this.rng.chance(0.85) ? t.nat : pickNat(this.rng, t.nat), pos, ovr: t.rep - 22 + this.rng.range(-4, 6) + (isUser ? club.infra.academy * 1.5 : 0), age: 18 + this.rng.int(2), club: t.id });
-        p.pot = Math.min(97, ovr(p) + 10 + this.rng.int(14) + (isUser ? club.infra.academy * 2 : 0));
-        p.contract = 3;
+        const nat = this.rng.chance(0.85) ? t.nat : pickNat(this.rng, t.nat);
+        // el potencial depende de la camada del país, del nivel del club y (para el usuario) de su academia
+        const p = this.makeYouth(nat, pos, this.youthPot(nat, t.rep, isUser ? (club.infra.academy - 2) * 2 : 0), t.id);
         this.s.players.push(p);
         if (isUser) this.news(`Sube desde la academia: ${p.fn} ${p.ln} (${p.pos}, ${p.age} años, potencial ${p.pot}).`, 'good', t.id);
       }
     }
+    this.evolveTalent();
+    this.ensureNationPools();
     this.reindex();
     for (const t of TEAMS) if (!t.national && !t.gone && !(this.s.mode === 'career' && this.s.career?.team === t.id)) this.aiFillSquad(t.id);
     // nuevos agentes libres para que el mercado no se vacíe
@@ -803,7 +865,7 @@ export class World {
         // fichar al mejor agente libre que le alcance, o crear uno
         const fa = this.s.players.filter(p => !p.club && p.pos === pos && ovr(p) <= t.rep + 2).sort((a, b) => ovr(b) - ovr(a))[0];
         if (fa && ovr(fa) >= t.rep - 20) { fa.club = team; fa.contract = 1 + this.rng.int(3); fa.wage = baseWage(fa); }
-        else this.s.players.push(makePlayer(this.rng, this.s.nextPid++, { nat: pickNat(this.rng, t.nat), pos, ovr: t.rep - 12 + this.rng.range(-4, 4), club: team }));
+        else this.s.players.push(makePlayer(this.rng, this.s.nextPid++, { nat: pickNat(this.rng, t.nat), pos, ovr: t.rep - 16 + this.rng.range(-4, 3), age: 24 + this.rng.int(8), club: team }));
       }
     }
     // recortar planteles muy grandes
@@ -846,6 +908,9 @@ export function roundRobin(teams: string[], legs: 1 | 2, rng: RNG): [string, str
   if (legs === 2) { const back = rounds.map(r => r.map(([a, b]) => [b, a] as [string, string])); return [...rounds, ...back]; }
   return rounds;
 }
+const NCLUBS: Record<string, number> = {};
+for (const t of TEAMS) if (!t.national && !t.gone && t.rep >= 58) NCLUBS[t.nat] = (NCLUBS[t.nat] || 0) + 1; // solo clubes profesionales
+const nClubs = (nat: string) => NCLUBS[nat] || 0;
 function pickNat(rng: RNG, clubNat: string): string {
   const mix = CLUB_NAT_MIX[clubNat]; if (!mix) return clubNat;
   let r = rng.next() * mix.reduce((a, b) => a + b[1], 0);

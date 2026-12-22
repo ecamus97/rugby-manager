@@ -654,16 +654,16 @@ export class Match {
     this.poss = 1 - T; this.phase = 'play'; this.phaseN = 0; this.addTime(30); this.dead = false;
   }
 
-  tryScored(team: number, scorer: { p: Player; slot: number }, text: string, fromX?: number, sub = 'break', fromY?: number, play?: string) {
+  tryScored(team: number, scorer: { p: Player; slot: number } | null, text: string, fromX?: number, sub = 'break', fromY?: number, play?: string) {
     this.score[team] += 5; this.ts[team].tries++;
-    const st = this.st(scorer.p); if (st) { st.tries++; st.pts += 5; }
+    const st = scorer ? this.st(scorer.p) : null; if (st) { st.tries++; st.pts += 5; }
     // donde apoya: cerca de donde venía la jugada (un quiebre puede abrirse hacia la banda)
     // en un quiebre, si hay espacio el corredor se acerca a los palos antes de apoyar (la defensa a veces se lo impide)
     const k = this.rng.chance(0.55) ? this.rng.range(0.5, 1) : this.rng.range(0, 0.3);
     this.convY = fromY == null ? this.rng.range(5, 65) : sub === 'close' || sub === 'maul' ? clamp(this.y, 4, 66) : clamp(this.y + (35 - this.y) * k + this.rng.range(-3, 3), 3, 67);
     this.y = this.convY; this.x = team === 0 ? 100 : 0;
     const fx = fromX ?? this.x; const run = Math.abs(this.x - fx);
-    this.emit('try', team, fx, this.x, text, 1.8 + Math.min(2.4, run / 22), { big: true, pid: scorer.p.id, who: scorer.slot, sub, y0: fromY ?? this.y, play });
+    this.emit('try', team, fx, this.x, text, 1.8 + Math.min(2.4, run / 22), { big: true, pid: scorer?.p.id, who: scorer?.slot, sub, y0: fromY ?? this.y, play });
     this.phase = 'conversion'; this.poss = team; this.dead = true; this.lastScorer = team;
     this.s[1 - team].pens22 = 0;
   }

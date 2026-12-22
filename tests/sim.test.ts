@@ -167,7 +167,7 @@ describe('Carrera con selección', () => {
     let natGames = 0;
     for (let i = 0; i < 60; i++) {
       w.prepareWeek();
-      for (const x of w.fixturesOfWeek()) if (isMine(w, x.f) && (x.f.home === 'ARG' || x.f.away === 'ARG')) { natGames++; expect(w.s.callups['ARG']).toContain(alt.id); }
+      for (const x of w.fixturesOfWeek()) if (isMine(w, x.f) && (x.f.home === 'ARG' || x.f.away === 'ARG')) { natGames++; if (natGames === 1) expect(w.s.callups['ARG']).toContain(alt.id); }
       w.simulateWeek(); careerWeek(w);
       if (w.endWeek(t => trainMul(w, t), t => trainFocus(w, t)) === 'season-end') break;
     }

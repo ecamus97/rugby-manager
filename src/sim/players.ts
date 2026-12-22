@@ -86,9 +86,14 @@ export function value(p: Player): number { // millones de euros
 export function weeklyDevelopment(rng: RNG, p: Player, trainMul: number, focus: AttrKey[] | null) {
   const o = ovr(p);
   let delta = 0;
-  if (p.age <= 23 && o < p.pot) delta = 0.09 * trainMul;
-  else if (p.age <= 27 && o < p.pot) delta = 0.05 * trainMul;
-  else if (p.age >= 31) delta = -0.03 * (p.age - 29) * 0.5;
+  // crecimiento anual aproximado hacia el potencial: ~3,5 puntos hasta los 21, ~2,5 hasta los 24, ~1,2 hasta los 27
+  // (se frena al acercarse al techo)
+  const gap = p.pot - o;
+  if (gap > 0) {
+    const base = p.age <= 21 ? 0.36 : p.age <= 24 ? 0.25 : p.age <= 27 ? 0.12 : 0;
+    delta = base * Math.min(1, 0.25 + gap / 6) * trainMul;
+  }
+  if (!delta && p.age >= 31) delta = -0.03 * (p.age - 29) * 0.5;
   if (!delta) return;
   const w = WEIGHTS[p.pos];
   const keys = focus && delta > 0 ? focus : (Object.keys(w) as AttrKey[]);

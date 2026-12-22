@@ -13,6 +13,8 @@ export class RNG {
   range(a: number, b: number): number { return a + this.next() * (b - a); }
   pick<T>(a: readonly T[]): T { return a[this.int(a.length)]; }
   chance(p: number): boolean { return this.next() < p; }
+  /** normal estándar (Box-Muller) */
+  gauss(): number { return Math.sqrt(-2 * Math.log(1 - this.next())) * Math.cos(2 * Math.PI * this.next()); }
   shuffle<T>(a: T[]): T[] { for (let i = a.length - 1; i > 0; i--) { const j = this.int(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 }
 

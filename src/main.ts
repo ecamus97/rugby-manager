@@ -833,7 +833,7 @@ class App {
         this.startLive(f.c, f.x, w!.s.mode === 'career' ? career(w!).team : null, m => this.freeLiveDone(f.c, f.x, m), 'free');
         return;
       }
-      case 'freeWeek': { const r = this.finishWeek(); this.save(); if (r === 'season-end') this.toast('Terminó la temporada'); this.render(); return; }
+      case 'freeWeek': { try { const r = this.finishWeek(); if (r === 'season-end') this.toast('Terminó la temporada'); } catch (e) { console.error(e); this.toast(`Error al simular la semana (${(e as Error).message}). Avísame para revisarlo.`); } this.save(); this.render(); return; }
       case 'freeSeason': this.simSeason(); return;
       case 'freeNewSeason': w!.endSeason(); this.save(); this.render(); this.toast(`Temporada ${w!.s.year}/${String(w!.s.year + 1).slice(2)}`); return;
       case 'playerDb': this.dbModal(); return;
@@ -1002,12 +1002,16 @@ class App {
   }
   async simSeason() {
     const w = this.w!; this.busy = true; this.render();
-    for (let i = 0; i < 60; i++) {
-      w.prepareWeek(); const r = this.finishWeek();
-      if (i % 4 === 0) { this.toast(`Simulando… ${weekLabel(w.s.year, w.s.week)}`); await new Promise(res => setTimeout(res, 0)); }
-      if (r === 'season-end') break;
-    }
-    this.busy = false; this.save(); this.render(); this.toast('Temporada simulada');
+    try {
+      for (let i = 0; i < 60; i++) {
+        w.prepareWeek(); const r = this.finishWeek();
+        if (i % 4 === 0) { this.toast(`Simulando… ${weekLabel(w.s.year, w.s.week)}`); await new Promise(res => setTimeout(res, 0)); }
+        if (r === 'season-end') break;
+      }
+      this.toast('Temporada simulada');
+    } catch (e) {
+      console.error(e); this.toast(`Error al simular (${(e as Error).message}). Avísame para revisarlo.`);
+    } finally { this.busy = false; this.save(); this.render(); }
   }
 }
 

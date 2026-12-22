@@ -45,6 +45,7 @@ El sorteo del Mundial usa 4 bombos de 6 según el ranking (uno de cada bombo por
 - **Finanzas**: sponsor a elegir entre tres ofertas (fijo, bono por victoria o bono por objetivo), precio de la entrada, TV, merchandising, sueldos y premios.
 - **Infraestructura**: estadio, centro de entrenamiento, academia (juveniles cada temporada) y departamento médico.
 - Las temporadas son continuas: envejecimiento, retiros, contratos que vencen, juveniles e historial de títulos.
+- **Camadas por país:** cada selección tiene una generación juvenil que va y viene (hay épocas con camadas doradas y otras flojas) y los países que no son potencia mejoran de a poco con los años. Los juveniles crecen hacia su potencial (unos 3-4 puntos por año hasta los 21) y ningún país se queda sin jugadores.
 
 ## Modo libre
 
