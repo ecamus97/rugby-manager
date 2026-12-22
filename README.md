@@ -14,6 +14,8 @@ Simulador y manager de rugby con las principales ligas del mundo y los torneos i
 
 112 clubes, 43 selecciones (incluida Argentina XV) y unos 3.700 jugadores. Hay alrededor de 580 jugadores **reales** (según información disponible hasta mediados de 2026, así que puede haber errores o transferencias recientes) y el resto son generados con nombres según su país. Están en `src/data/realPlayers.ts`, una línea por jugador, con su nivel, potencial y los 9 atributos.
 
+**Planteles reales 2026/27:** los clubes de Top 14, Premiership, URC, Super Rugby Pacific, League One y los Cheetahs usan sus planteles de [all.rugby](https://all.rugby/clubs/) (revisados en diciembre de 2026, unos 3.200 jugadores). Los jugadores que no estaban en la base traen un nivel estimado por club y edad. Vannes reemplaza a Montauban en el Top 14 y Moana Pasifika ya no está en el Super Rugby.
+
 **Editar la base desde una planilla:** descarga la planilla de jugadores reales como CSV (solo la pestaña Jugadores) y corre `npm run import-players ruta/al/archivo.csv`. El script reescribe `src/data/realPlayers.ts` y avisa de filas con códigos o valores que no sirven. Si una fila tiene los 9 atributos se usan tal cual; si no, se generan a partir del nivel. Los cambios se ven en partidas nuevas.
 
 Hay un **ranking mundial** de selecciones que se actualiza con cada test match, con una fórmula parecida a la de World Rugby. Los 12 primeros (6 europeos contra 6 del resto) juegan el Nations Championship: cada uno se enfrenta a los 6 del otro grupo y después hay finales por posición (1° vs 1° por el título, y así hasta el 11-12). Los 12 siguientes juegan la Nations Cup, con el mismo formato pero solo con final.

@@ -58,7 +58,7 @@ export class World {
     for (const t of TEAMS) if (!s.clubs[t.id]) s.clubs[t.id] = makeClubState(s, t);
     if (!s.players.some(p => p.club === 'cap')) { fillClubSquad(s, this.rng, TEAM['cap']); s.clubs['cap'] = makeClubState(s, TEAM['cap']); }
     // clubes nuevos (por ejemplo las ligas amateur): plantel ficticio y, si la temporada no empezó, su torneo
-    for (const t of TEAMS) if (!t.national && !s.players.some(p => p.club === t.id)) { fillClubSquad(s, this.rng, t); s.clubs[t.id] = makeClubState(s, t); }
+    for (const t of TEAMS) if (!t.national && !t.gone && !s.players.some(p => p.club === t.id)) { fillClubSquad(s, this.rng, t); s.clubs[t.id] = makeClubState(s, t); }
     if (s.week === 0) for (const def of COMPS) if (['urba', 'arusa', 'arusa2'].includes(def.id) && !s.comps.some(c => c.id === def.id)) { const c = this.makeComp(def, s.year); if (c) s.comps.push(c); }
     for (const c of s.comps) if (c.id === 'nc' && !c.groups.length) {
       c.groups = [{ name: 'Grupo Norte', teams: c.teams.filter(t => EUROPE.has(t)) }, { name: 'Grupo Sur', teams: c.teams.filter(t => !EUROPE.has(t)) }];
@@ -773,7 +773,7 @@ export class World {
     this.invalidate();
     // juveniles y relleno de planteles de la IA
     for (const t of TEAMS) {
-      if (t.national) continue;
+      if (t.national || t.gone) continue;
       const isUser = this.s.mode === 'career' && this.s.career?.team === t.id;
       const club = this.s.clubs[t.id];
       const youth = 2 + (isUser ? club.infra.academy - 1 : this.rng.int(2));
@@ -787,7 +787,7 @@ export class World {
       }
     }
     this.reindex();
-    for (const t of TEAMS) if (!t.national && !(this.s.mode === 'career' && this.s.career?.team === t.id)) this.aiFillSquad(t.id);
+    for (const t of TEAMS) if (!t.national && !t.gone && !(this.s.mode === 'career' && this.s.career?.team === t.id)) this.aiFillSquad(t.id);
     // nuevos agentes libres para que el mercado no se vacíe
     const nFree = this.s.players.filter(p => !p.club).length;
     for (let i = nFree; i < 220; i++) this.s.players.push(makePlayer(this.rng, this.s.nextPid++, { nat: pickNat(this.rng, this.rng.pick(['FRA', 'ENG', 'RSA', 'NZL', 'AUS', 'ARG', 'FIJ', 'IRE', 'ITA', 'SCO', 'JPN', 'GEO'])), pos: this.rng.pick(POSITIONS), ovr: 58 + this.rng.range(0, 18), club: null }));
@@ -808,7 +808,7 @@ export class World {
     }
     // recortar planteles muy grandes
     const all = this.s.players.filter(p => p.club === team);
-    if (all.length > 44) all.sort((a, b) => ovr(a) - ovr(b)).slice(0, all.length - 42).forEach(p => { p.club = null; });
+    if (all.length > 60) all.sort((a, b) => ovr(a) - ovr(b)).slice(0, all.length - 56).forEach(p => { p.club = null; });
     this.invalidate();
   }
 }
@@ -874,7 +874,7 @@ export function createWorld(seed: number, year = 2026): World {
     s.players.push(p);
   }
   // completar planteles de clubes
-  for (const t of TEAMS) if (!t.national) fillClubSquad(s, rng, t);
+  for (const t of TEAMS) if (!t.national && !t.gone) fillClubSquad(s, rng, t);
   // completar selecciones con jugadores de ligas locales
   for (const t of TEAMS) if (t.national && t.id !== 'ARX') fillNation(s, rng, t);
   // Argentina XV: jugadores argentinos de las franquicias

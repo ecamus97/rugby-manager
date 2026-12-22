@@ -660,7 +660,7 @@ class App {
   }
   firedView(): string {
     const w = this.w!; const c = career(w);
-    const offers = TEAMS.filter(t => !t.national && t.id !== c.team && t.rep <= TEAM[c.team].rep - 3 && t.rep >= TEAM[c.team].rep - 20).sort(() => w.rng.next() - 0.5).slice(0, 4);
+    const offers = TEAMS.filter(t => !t.national && !t.gone && t.id !== c.team && t.rep <= TEAM[c.team].rep - 3 && t.rep >= TEAM[c.team].rep - 20).sort(() => w.rng.next() - 0.5).slice(0, 4);
     return `<div class="wrap"><div class="card" style="text-align:center;padding:30px"><div style="font-size:54px">📉</div><h2>Te despidieron de ${H.esc(TEAM[c.team].name)}</h2><p class="muted">La directiva perdió la confianza. Pero en el rugby siempre hay otra oportunidad: estos clubes quieren entrevistarte.</p>
       <div class="grid g2" style="margin-top:14px">${offers.map(t => `<div class="card click" data-a="takeJob" data-id="${t.id}"><div class="row">${H.badge(t.id, 40)}<b class="cond" style="font-size:20px">${H.esc(t.name)}</b></div></div>`).join('')}</div>
       <div class="btns" style="justify-content:center;margin-top:14px"><button class="btn" data-a="home">Volver al inicio</button></div></div></div>`;
@@ -958,7 +958,7 @@ class App {
     const res = w.s.players.filter(p => (!f.text || `${p.fn} ${p.ln}`.toLowerCase().includes(f.text.toLowerCase())) && (!f.nat || p.nat === f.nat) && (!f.pos || p.pos === f.pos) && (!f.team || p.club === f.team))
       .sort((a, b) => ovr(b) - ovr(a)).slice(0, 100);
     const nats = Object.keys(NATION_NAME).sort((a, b) => NATION_NAME[a].localeCompare(NATION_NAME[b]));
-    const clubs = TEAMS.filter(t => !t.national).sort((a, b) => a.name.localeCompare(b.name));
+    const clubs = TEAMS.filter(t => !t.national && !t.gone).sort((a, b) => a.name.localeCompare(b.name));
     this.modal(`<div class="spread"><h2>Base de jugadores</h2><button class="btn" data-a="closeModal">Cerrar</button></div>
       <div class="btns" style="margin:10px 0">
         <input data-a="db" data-k="text" placeholder="Nombre" value="${H.esc(f.text)}" style="width:150px"/>

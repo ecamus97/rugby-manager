@@ -4,6 +4,8 @@
 export interface TeamDef {
   id: string; name: string; short: string; nat: string; col: [string, string];
   stadium: string; cap: number; rep: number; national?: boolean; city?: string;
+  /** ya no juega en ninguna liga del juego (se mantiene para partidas guardadas antiguas) */
+  gone?: boolean;
 }
 
 const T = (id: string, name: string, short: string, nat: string, c1: string, c2: string, stadium: string, cap: number, rep: number): TeamDef =>
@@ -26,7 +28,9 @@ export const TEAMS: TeamDef[] = [
   T('lou', 'LOU Rugby', 'LOU', 'FRA', '#d4022b', '#0a1f44', 'Matmut Stadium de Gerland', 25000, 77),
   T('mhr', 'Montpellier Hérault', 'MHR', 'FRA', '#002d72', '#f9a01b', 'GGL Stadium', 15700, 76),
   T('usa', 'USA Perpignan', 'USAP', 'FRA', '#e30613', '#ffd700', 'Stade Aimé-Giral', 14600, 72),
-  T('mtb', 'US Montauban', 'USM', 'FRA', '#004a9a', '#f6c000', 'Stade Sapiac', 11600, 64),
+  T('van', 'RC Vannes', 'RCV', 'FRA', '#0a3d8f', '#ffffff', 'Stade de la Rabine', 11300, 66),
+  // descendidos / fuera de las ligas incluidas (2026/27)
+  { ...T('mtb', 'US Montauban', 'USM', 'FRA', '#004a9a', '#f6c000', 'Stade Sapiac', 11600, 64), gone: true },
   // ---------- Premiership (Inglaterra) ----------
   T('bat', 'Bath Rugby', 'BAT', 'ENG', '#002f6c', '#ffffff', 'The Recreation Ground', 14500, 89),
   T('nor', 'Northampton Saints', 'NOR', 'ENG', '#006747', '#d4af37', 'cinch Stadium at Franklin\'s Gardens', 15200, 85),
@@ -66,7 +70,7 @@ export const TEAMS: TeamDef[] = [
   T('wat', 'NSW Waratahs', 'WAR', 'AUS', '#7fc6e8', '#0b2340', 'Allianz Stadium', 42500, 76),
   T('for', 'Western Force', 'FOR', 'AUS', '#002b5c', '#00a3e0', 'HBF Park', 20500, 71),
   T('dru', 'Fijian Drua', 'DRU', 'FIJ', '#00a3e0', '#ffffff', 'HFC Bank Stadium', 15000, 73),
-  T('moa', 'Moana Pasifika', 'MOA', 'SAM', '#0b2340', '#00b3a4', 'North Harbour Stadium', 25000, 68),
+  { ...T('moa', 'Moana Pasifika', 'MOA', 'SAM', '#0b2340', '#00b3a4', 'North Harbour Stadium', 25000, 68), gone: true },
   // ---------- Currie Cup ----------
   T('cbb', 'Blue Bulls', 'BB', 'RSA', '#002b80', '#ffffff', 'Loftus Versfeld', 51700, 66),
   T('cwp', 'Western Province', 'WP', 'RSA', '#002b5c', '#ffffff', 'DHL Stadium', 55000, 64),
@@ -188,10 +192,13 @@ export const NATION_NAME: Record<string, string> = {
   BRA: 'Brasil', PAR: 'Paraguay', COL: 'Colombia', BEL: 'Bélgica', NED: 'Países Bajos', GER: 'Alemania', SUI: 'Suiza', KEN: 'Kenia',
   ALG: 'Argelia', UGA: 'Uganda', SEN: 'Senegal', MAR: 'Marruecos', CIV: 'Costa de Marfil', UAE: 'Emiratos Árabes Unidos', KOR: 'Corea del Sur',
   SRI: 'Sri Lanka', MAS: 'Malasia',
+  // nacionalidades de jugadores sin selección en el juego
+  COD: 'Congo', MDA: 'Moldavia', COK: 'Islas Cook', CMR: 'Camerún', NGA: 'Nigeria', SWE: 'Suecia', POL: 'Polonia', FIN: 'Finlandia', AUT: 'Austria',
 };
 export const FLAG: Record<string, string> = {
   FRA: '🇫🇷', ENG: '🏴󠁧󠁢󠁥󠁮󠁧󠁿', IRE: '🇮🇪', SCO: '🏴󠁧󠁢󠁳󠁣󠁴󠁿', WAL: '🏴󠁧󠁢󠁷󠁬󠁳󠁿', ITA: '🇮🇹', RSA: '🇿🇦', NZL: '🇳🇿', AUS: '🇦🇺', ARG: '🇦🇷', FIJ: '🇫🇯', JPN: '🇯🇵',
   GEO: '🇬🇪', SAM: '🇼🇸', TGA: '🇹🇴', URU: '🇺🇾', CHI: '🇨🇱', ESP: '🇪🇸', POR: '🇵🇹', USA: '🇺🇸', ROU: '🇷🇴', CAN: '🇨🇦', NAM: '🇳🇦', HKG: '🇭🇰',
   ZIM: '🇿🇼', BRA: '🇧🇷', PAR: '🇵🇾', COL: '🇨🇴', BEL: '🇧🇪', NED: '🇳🇱', GER: '🇩🇪', SUI: '🇨🇭', KEN: '🇰🇪', ALG: '🇩🇿', UGA: '🇺🇬',
   SEN: '🇸🇳', MAR: '🇲🇦', CIV: '🇨🇮', UAE: '🇦🇪', KOR: '🇰🇷', SRI: '🇱🇰', MAS: '🇲🇾',
+  COD: '🇨🇩', MDA: '🇲🇩', COK: '🇨🇰', CMR: '🇨🇲', NGA: '🇳🇬', SWE: '🇸🇪', POL: '🇵🇱', FIN: '🇫🇮', AUT: '🇦🇹',
 };

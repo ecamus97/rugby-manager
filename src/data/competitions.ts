@@ -22,7 +22,7 @@ const avoid = (from: number, to: number, n: number, skip: number[]) => range(fro
 
 export const COMPS: CompDef[] = [
   { id: 'top14', name: 'Top 14', short: 'T14', region: 'europa', national: false, color: '#1d3f8f', prize: 4,
-    teams: ['tou', 'ubb', 'rct', 'lar', 'bay', 'r92', 'cas', 'cle', 'sfp', 'pau', 'lou', 'mhr', 'usa', 'mtb'],
+    teams: ['tou', 'ubb', 'rct', 'lar', 'bay', 'r92', 'cas', 'cle', 'sfp', 'pau', 'lou', 'mhr', 'usa', 'van'],
     format: { kind: 'league', legs: 2, playoff: 'top14' }, weeks: () => [...avoid(8, 46, 26, CC_WEEKS), 47, 48, 49] },
   { id: 'prem', name: 'Gallagher Premiership', short: 'PREM', region: 'europa', national: false, color: '#5b2a86', prize: 3,
     teams: ['bat', 'nor', 'sar', 'lei', 'bri', 'sal', 'har', 'glo', 'exe', 'new'],
@@ -34,7 +34,7 @@ export const COMPS: CompDef[] = [
     teams: [], // se llena con los 8 mejores de Top 14, Premiership y URC
     format: { kind: 'pools', pools: 4, advance: 4 }, weeks: () => CC_WEEKS },
   { id: 'srp', name: 'Super Rugby Pacific', short: 'SRP', region: 'sur', national: false, color: '#00205b', prize: 3,
-    teams: ['cru', 'chi', 'blu', 'hur', 'hig', 'bru', 'red', 'wat', 'for', 'dru', 'moa'],
+    teams: ['cru', 'chi', 'blu', 'hur', 'hig', 'bru', 'red', 'wat', 'for', 'dru'],
     format: { kind: 'league', legs: 1, playoff: 'qf6' }, weeks: () => [...range(32, 42), 44, 45, 46] },
   { id: 'currie', name: 'Currie Cup', short: 'CUR', region: 'sur', national: false, color: '#c8102e', prize: 1,
     teams: ['cbb', 'cwp', 'csh', 'cgl', 'cch', 'cpu', 'cgr'],
