@@ -679,7 +679,12 @@ class App {
           const used = sd.used.has(p.id);
           return `<tr class="${L.user === ti && !used && L.subOut != null ? 'click' : ''}" ${L.user === ti && !used ? `data-a="lvIn" data-id="${p.id}"` : ''}><td class="muted">${used ? '✓' : ''}</td><td class="${used ? 'muted' : ''}">${H.esc(p.ln)} <span class="muted small">${p.pos}</span></td><td></td></tr>`;
         }).join('');
-        return `<div><h3>${H.esc(sd.inp.short)}</h3><table class="t">${on}</table><div class="muted small" style="margin:6px 0">Banca</div><table class="t">${bench}</table>${L.user === ti ? `<p class="muted small">${L.subOut != null ? 'Ahora toca al suplente que entra.' : 'Para hacer un cambio, toca al jugador que sale.'}</p>` : ''}</div>`;
+        // los que ya salieron (cambio, lesión o roja) siguen mostrando lo que hicieron
+        const onIds = new Set(sd.field.filter(Boolean).map(p => p!.id));
+        const benchIds = new Set(sd.bench.map(p => p.id));
+        const gone = sd.inp.players.filter(p => !onIds.has(p.id) && (!benchIds.has(p.id) || sd.used.has(p.id)));
+        const off = gone.map(p => { const st = m.ps.get(p.id); return `<tr><td class="muted">↩</td><td class="muted">${H.esc(p.ln)} ${st?.tries ? ' 🏉'.repeat(st.tries) : ''}${st?.pts && st.pts > (st.tries || 0) * 5 ? ` <span class="small">${st.pts} pts</span>` : ''}</td><td class="n small muted">${st?.rc ? '🟥 expulsado' : st?.inj ? '🚑 lesionado' : 'salió'}</td></tr>`; }).join('');
+        return `<div><h3>${H.esc(sd.inp.short)}</h3><table class="t">${on}</table>${off ? `<div class="muted small" style="margin:6px 0">Salieron</div><table class="t">${off}</table>` : ''}<div class="muted small" style="margin:6px 0">Banca</div><table class="t">${bench}</table>${L.user === ti ? `<p class="muted small">${L.subOut != null ? 'Ahora toca al suplente que entra.' : 'Para hacer un cambio, toca al jugador que sale.'}</p>` : ''}</div>`;
       }).join('')}</div>`;
     } else {
       const t = m.s[L.user].inp.tactics;
