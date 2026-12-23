@@ -1,7 +1,7 @@
 // Regenera src/data/realPlayers.ts desde la planilla de jugadores reales descargada como CSV.
 // Uso: npm run import-players ruta/al/archivo.csv
 import { readFileSync, writeFileSync } from 'fs';
-import { TEAM } from '../src/data/teams';
+import { TEAM, NATION_NAME } from '../src/data/teams';
 
 const file = process.argv[2];
 if (!file) { console.error('Uso: npm run import-players archivo.csv'); process.exit(1); }
@@ -38,13 +38,14 @@ for (const [n, r] of rows.slice(1).entries()) {
   const nat = g(C.nat).toUpperCase(), pos = g(C.pos).toUpperCase(), club = g(C.club).toLowerCase();
   const by = Math.round(+g(C.by)), lv = Math.round(+g(C.lv)), pot = g(C.pot) ? Math.round(+g(C.pot)) : 0;
   if (!name.includes(' ')) warn.push(`Fila ${line}: "${name}" necesita nombre y apellido`);
-  if (!TEAM[nat]?.national) { warn.push(`Fila ${line}: selección "${nat}" no existe (${name}), se omite`); continue; }
+  if (!TEAM[nat]?.national && !NATION_NAME[nat]) { warn.push(`Fila ${line}: selección "${nat}" no existe (${name}), se omite`); continue; }
   if (!POS.has(pos)) { warn.push(`Fila ${line}: puesto "${pos}" no válido (${name}), se omite`); continue; }
   if (club && (!TEAM[club] || TEAM[club].national)) { warn.push(`Fila ${line}: club "${club}" no existe (${name}), queda sin club`); }
   if (!(by >= 1950 && by <= 2012)) { warn.push(`Fila ${line}: año de nacimiento "${g(C.by)}" no válido (${name}), se omite`); continue; }
   if (!(lv >= 20 && lv <= 99)) { warn.push(`Fila ${line}: nivel "${g(C.lv)}" no válido (${name}), se omite`); continue; }
-  if (seen.has(name)) { warn.push(`Fila ${line}: "${name}" está repetido, se usa el primero`); continue; }
-  seen.add(name);
+  // dos jugadores pueden llamarse igual: se repite solo si coincide también el año de nacimiento
+  if (seen.has(name + by)) { warn.push(`Fila ${line}: "${name}" está repetido, se usa el primero`); continue; }
+  seen.add(name + by);
   const at = C.at.map(i => g(i)); const full = at.every(v => v !== '' && +v >= 20 && +v <= 99);
   if (!full && at.some(v => v !== '')) warn.push(`Fila ${line}: ${name} tiene atributos incompletos, se generan desde el nivel`);
   const fields = [name, nat, pos, club && TEAM[club] && !TEAM[club].national ? club : '', by, lv];

@@ -410,7 +410,7 @@ export function tryBuy(w: World, pid: number, fee: number, wage: number, years: 
   if (!p) return { ok: false, msg: 'Jugador no encontrado.' };
   if (p.club === c.team) return { ok: false, msg: 'Ya es tuyo.' };
   if (p.club && !canTrade(w)) return { ok: false, msg: 'El libro de pases está cerrado. Solo puedes fichar agentes libres.' };
-  if (w.squad(c.team).length >= 46) return { ok: false, msg: 'El plantel está lleno (46). Libera a alguien primero.' };
+  if (w.squad(c.team).length >= 60) return { ok: false, msg: 'El plantel está lleno (60 jugadores). Libera a alguien primero.' };
   if (fee > club.cash + 3) return { ok: false, msg: 'No te alcanza la caja (puedes endeudarte hasta 3 M€).' };
   const lg = leagueOf(w, c.team); const cap = lg ? SALARY_CAP[lg] : undefined;
   if (cap && wageBill(w, c.team) + wage / 1000 > cap) return { ok: false, msg: `Superarías el tope salarial de ${cap} M€.` };

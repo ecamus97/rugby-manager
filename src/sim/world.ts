@@ -1013,9 +1013,11 @@ function fillClubSquad(s: WorldState, rng: RNG, t: TeamDef) {
 }
 function fillNation(s: WorldState, rng: RNG, t: TeamDef) {
   for (const pos of POSITIONS) {
-    const good = s.players.filter(p => p.nat === t.id && p.pos === pos && ovr(p) >= t.rep - 14).length;
+    const good = s.players.filter(p => p.nat === t.id && p.pos === pos && ovr(p) >= t.rep - 10).length;
     const need = ({ P: 6, H: 3, L: 5, F: 5, N: 2, SH: 3, FH: 2, C: 4, W: 5, FB: 2 } as Record<Pos, number>)[pos];
-    for (let i = good; i < need; i++) s.players.push(makePlayer(rng, s.nextPid++, { nat: t.id, pos, ovr: t.rep - 7 - i * 2.5 + rng.range(-3, 3), club: null }));
+    // nivel de un internacional de ese país: en los países chicos la selección está por encima del nivel general de su rugby
+    const off = Math.max(-8, Math.min(5, (75 - t.rep) * 0.4));
+    for (let i = good; i < need; i++) s.players.push(makePlayer(rng, s.nextPid++, { nat: t.id, pos, ovr: t.rep + off - 3 - i * 2 + rng.range(-2, 2), club: null }));
   }
 }
 const rankPoints = (t: TeamDef) => Math.round((40 + (t.rep - 44) * 0.95) * 100) / 100;

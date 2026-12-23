@@ -71,9 +71,9 @@ describe('carrera', () => {
     const w = createWorld(5); newCareer(w, 'sel', 'Test');
     const c = career(w); c.sponsor = c.sponsorOffers[0];
     const cash0 = w.s.clubs.sel.cash;
-    const fa = w.s.players.filter(p => !p.club && ovr(p) <= w.teamStrength('sel') + 5).sort((a, b) => ovr(b) - ovr(a))[0];
+    const fa = w.s.players.filter(p => !p.club && ovr(p) <= w.s.clubs.sel.rep + 4).sort((a, b) => ovr(b) - ovr(a))[0];
     const r = tryBuy(w, fa.id, 0, wageDemand(w, fa), 2);
-    expect(r.ok).toBe(true); expect(fa.club).toBe('sel');
+    expect(r.ok, r.msg).toBe(true); expect(fa.club).toBe('sel');
     playSeason(w, true);
     expect(c.ledger.length).toBeGreaterThan(10);
     expect(w.s.clubs.sel.cash).not.toBe(cash0);
