@@ -4078,4 +4078,42 @@ Tomás Baca Castex|ARG|W|pen|2000|62
 Santiago Marolda|ARG|W|pen|1998|55
 Juan Francisco Pereira|URU|W|pen|2001|55
 Nicolás Pittaluga|URU|FB|pen|2002|63
+Camilo Blasco|PAR|P|yac|1998|53
+César Pérez|PAR|P|yac|2003|53
+Gastón Salvi|PAR|P|yac|1996|51
+Nicolás Toth|ARG|P|yac|1997|56
+Agustín Benítez|PAR|P|yac|1998|50
+Jordi Chávez|PAR|H|yac|1999|54
+Valentino Marciali|ARG|L|yac|2003|55
+Enrique Quinteros|PAR|H|yac|1997|50
+Estefano Aranda|PAR|H|yac|2002|54
+Gonzalo Del Pazo|ARG|P|yac|2004|54
+Manuel Todaro|ARG|F|yac|2003|59
+Carlos Plate|PAR|L|yac|2001|54
+Rodrigo Robadin|PAR|L|yac|2002|53
+Juan Sebriano|PAR|L|yac|2000|50
+Ariel Núñez|PAR|F|yac|2002|53
+Nahuel Kacerosky|PAR|N|yac|1997|51
+Mateo Gasparotti|ARG|F|yac|1997|54
+Rodolfo Rivadeneira|PAR|F|yac|2000|55
+Juan Cruz Strada|ARG|SH|yac|1996|63
+Juan Mernes|ARG|F|yac|1998|62
+Francisco Bareiro|PAR|SH|yac|1998|51
+Matías Muniagurria|ARG|FH|yac|2001|55
+Gonzalo Bareiro|PAR|C|yac|2002|52
+Rafael Bareiro|PAR|C|yac|2000|53
+Sebastián Urbieta|PAR|SH|yac|1996|51
+Francisco Gaspes|ARG|FH|yac|1998|57
+Juan González|PAR|C|yac|1998|54
+Ignacio Vega|PAR|C|yac|2000|51
+Diego Miño|PAR|W|yac|1999|52
+Joaquín Lamas|PAR|FH|yac|1997|60
+Arturo López|PAR|W|yac|2003|53
+Gianfranco Parodi|PAR|W|yac|2001|52
+Facundo Paiva|PAR|C|yac|1998|52
+Alejandro Heyn|PAR|W|yac|1999|52
+Valentino Quatrocchi|ARG|W|yac|2000|55
+Ramiro Amarilla|PAR|W|yac|1999|51
+Joaquín Mussi|PAR|FB|yac|1999|55
+Francisco Calello|ARG|FB|yac|1997|55
 `;
