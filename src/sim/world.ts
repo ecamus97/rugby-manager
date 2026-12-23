@@ -348,7 +348,7 @@ export class World {
     for (const c of this.s.comps) for (const f of c.fixtures) if (f.week === this.s.week && f.played) { played.add(f.home); played.add(f.away); }
     for (const p of this.s.players) if (p.susp > 0 && p.club && played.has(p.club)) p.susp--;
     // en el período de pases, los clubes también fichan agentes libres
-    if (TRANSFER_WEEKS(this.s.week)) this.aiSignFreeAgents(0.06);
+    if (TRANSFER_WEEKS(this.s.week)) { this.aiSignFreeAgents(0.06); this.aiTransfers(4); }
     this.s.week++;
     this.s.callups = {};
     if (this.s.week >= SEASON_WEEKS) return 'season-end';
@@ -854,6 +854,7 @@ export class World {
     this.evolveTalent();
     this.ensureNationPools();
     this.reindex();
+    this.aiTransfers(25);
     this.aiSignFreeAgents(0.35);
     for (const t of TEAMS) if (!t.national && !t.gone && this.userClub() !== t.id) this.aiFillSquad(t.id);
     // nuevos agentes libres para que el mercado no se vacíe
@@ -879,6 +880,7 @@ export class World {
       const w0 = ci.worst[p.pos]; if (!w0 || ovr(p) < ovr(w0)) ci.worst[p.pos] = p;
     }
     let signed = 0;
+    const notable: { o: number; text: string; team: string }[] = [];
     for (const fa of fas) {
       if (!this.rng.chance(chance)) continue;
       const o = ovr(fa);
@@ -897,10 +899,36 @@ export class World {
       fa.club = ci.t.id; fa.contract = 1 + this.rng.int(fa.age >= 32 ? 1 : 3); fa.wage = baseWage(fa);
       ci.size++; ci.count[fa.pos] = (ci.count[fa.pos] || 0) + 1;
       const wp = ci.worst[fa.pos]; if (!wp || !wp.club || o < ovr(wp)) ci.worst[fa.pos] = fa;
-      if (o >= 76 || (fa.real && o >= 68)) this.news(`✍️ ${ci.t.name} ficha a ${fa.fn} ${fa.ln} (${fa.pos}, ${o}), que estaba libre.`, 'transfer', ci.t.id);
+      if (o >= 80) notable.push({ o, text: `✍️ ${ci.t.name} ficha a ${fa.fn} ${fa.ln} (${fa.pos}, ${o}), que estaba libre.`, team: ci.t.id });
       signed++;
     }
+    // en las noticias, solo los fichajes más importantes
+    notable.sort((a, b) => b.o - a.o).slice(0, chance > 0.2 ? 3 : 2).forEach(n => this.news(n.text, 'transfer', n.team));
     if (signed) this.invalidate();
+  }
+  /** Traspasos pagados entre clubes de la IA: los clubes grandes compran a los mejores de clubes más chicos */
+  aiTransfers(count: number) {
+    const user = this.userClub();
+    const clubs = TEAMS.filter(t => !t.national && !t.gone && t.id !== user && t.rep >= 66);
+    const notable: { o: number; text: string; team: string }[] = [];
+    for (let i = 0; i < count; i++) {
+      const buyer = this.rng.pick(clubs);
+      const sq = this.squad(buyer.id);
+      if (sq.length >= 55) continue;
+      const pos = this.rng.pick(POSITIONS);
+      const mine = sq.filter(p => p.pos === pos).map(ovr).sort((a, b) => b - a);
+      const bar = mine[1] ?? mine[0] ?? 0; // tiene que pelear el puesto de titular
+      const cands = this.s.players.filter(p => p.club && p.club !== user && p.club !== buyer.id && p.pos === pos && !TEAM[p.club]?.national && !TEAM[p.club]?.gone
+        && TEAM[p.club].rep < buyer.rep - 2 && p.age <= 31 && p.inj === 0 && ovr(p) > bar && ovr(p) <= buyer.rep + 4);
+      if (!cands.length) continue;
+      const p = this.rng.pick(cands.sort((a, b) => ovr(b) - ovr(a)).slice(0, 5));
+      const o = ovr(p); const from = p.club!;
+      const fee = Math.round(Math.max(0.05, ((o - 55) ** 2 / 300) * (p.age <= 25 ? 1.3 : p.age >= 29 ? 0.7 : 1) * (0.8 + Math.max(0, p.contract) * 0.15)) * 100) / 100;
+      p.club = buyer.id; p.contract = 2 + this.rng.int(3); p.wage = baseWage(p);
+      if (o >= 81 || fee >= 3) notable.push({ o, text: `💸 ${buyer.name} compra a ${p.fn} ${p.ln} (${p.pos}, ${o}) a ${TEAM[from].name} por ${fee.toFixed(2)} M€.`, team: buyer.id });
+    }
+    notable.sort((a, b) => b.o - a.o).slice(0, count > 5 ? 3 : 2).forEach(n => this.news(n.text, 'transfer', n.team));
+    if (notable.length || count) this.invalidate();
   }
   aiFillSquad(team: string) {
     const t = TEAM[team]; const sq = this.squad(team);
