@@ -19,17 +19,37 @@ export interface CompDef {
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const CC_WEEKS = [22, 23, 27, 28, 29, 36, 38, 41, 44];
 const avoid = (from: number, to: number, n: number, skip: number[]) => range(from, to).filter(w => !skip.includes(w)).slice(0, n);
+/** Fines de semana de test matches que pisan a los clubes del norte */
+const RWC_WINDOW = range(12, 18);
+const SIXN_WEEKS = [31, 32, 34, 35, 37];
+const NC_WEEKS = [17, 18, 19, 20];
+/**
+ * Fechas de una liga de clubes europea: nunca en semanas de Champions Cup ni del Mundial; trata de esquivar
+ * el Seis Naciones y la ventana de noviembre, y solo juega en esas semanas si no le alcanza el calendario.
+ * rwcStart: en año de Mundial la liga arranca después de la final (si no, solo se pausa durante el Mundial).
+ */
+const clubWeeks = (y: number, from: number, n: number, ko: number[], rwcStart = false) => {
+  const rwc = isRwcYear(y);
+  const start = rwc && rwcStart ? RWC_WINDOW[RWC_WINDOW.length - 1] + 1 : from;
+  const hard = new Set([...CC_WEEKS, ...(rwc ? RWC_WINDOW : [])]);
+  const soft = new Set([...SIXN_WEEKS, ...(y % 2 === 0 ? NC_WEEKS : [])]);
+  const span = range(start, ko[0] - 1).filter(w => !hard.has(w));
+  let ws = span.filter(w => !soft.has(w));
+  if (ws.length < n) ws = [...ws, ...span.filter(w => soft.has(w)).slice(0, n - ws.length)];
+  if (ws.length < n) ws = [...ws, ...range(from, ko[0] - 1).filter(w => !ws.includes(w) && !CC_WEEKS.includes(w)).slice(0, n - ws.length)]; // último recurso
+  return [...ws.sort((a, b) => a - b).slice(0, n), ...ko];
+};
 
 export const COMPS: CompDef[] = [
   { id: 'top14', name: 'Top 14', short: 'T14', region: 'europa', national: false, color: '#1d3f8f', prize: 4,
     teams: ['tou', 'ubb', 'rct', 'lar', 'bay', 'r92', 'cas', 'cle', 'sfp', 'pau', 'lou', 'mhr', 'usa', 'van'],
-    format: { kind: 'league', legs: 2, playoff: 'top14' }, weeks: () => [...avoid(8, 46, 26, CC_WEEKS), 47, 48, 49] },
+    format: { kind: 'league', legs: 2, playoff: 'top14' }, weeks: y => clubWeeks(y, 8, 26, [47, 48, 49]) },
   { id: 'prem', name: 'Gallagher Premiership', short: 'PREM', region: 'europa', national: false, color: '#5b2a86', prize: 3,
     teams: ['bat', 'nor', 'sar', 'lei', 'bri', 'sal', 'har', 'glo', 'exe', 'new'],
-    format: { kind: 'league', legs: 2, playoff: 'sf' }, weeks: () => [...avoid(11, 43, 18, CC_WEEKS), 45, 46] },
+    format: { kind: 'league', legs: 2, playoff: 'sf' }, weeks: y => clubWeeks(y, 11, 18, isRwcYear(y) ? [46, 47] : [45, 46], true) },
   { id: 'urc', name: 'United Rugby Championship', short: 'URC', region: 'europa', national: false, color: '#0b7a75', prize: 3,
     teams: ['lnst', 'mun', 'uls', 'con', 'gla', 'edi', 'car', 'osp', 'sca', 'dra', 'ben', 'zeb', 'bul', 'sto', 'sha', 'lio'],
-    format: { kind: 'league', legs: 1, playoff: 'qf8' }, weeks: () => [...avoid(10, 43, 15, CC_WEEKS), 45, 46, 47] },
+    format: { kind: 'league', legs: 1, playoff: 'qf8' }, weeks: y => clubWeeks(y, 10, 15, [45, 46, 47], true) },
   { id: 'cc', name: 'Investec Champions Cup', short: 'CC', region: 'europa', national: false, color: '#0a2240', prize: 5,
     teams: [], // se llena con los 8 mejores de Top 14, Premiership y URC
     format: { kind: 'pools', pools: 4, advance: 4 }, weeks: () => CC_WEEKS },
