@@ -829,7 +829,8 @@ export class World {
     this.reindex();
     for (const p of this.s.players) {
       if (p.contract <= 0 && p.club && !TEAM[p.club]?.national) {
-        if (p.club && p.club === this.userClub()) continue; // el usuario decide
+        // el club del usuario: si no le renovó durante el último año, el jugador se va libre
+        if (p.club === this.userClub()) { this.news(`${p.fn} ${p.ln} terminó su contrato y se fue de ${TEAM[p.club].name}: ahora es agente libre.`, 'transfer', p.club); p.club = null; p.contract = 0; continue; }
         if (this.rng.chance(0.72)) { p.contract = 1 + this.rng.int(3); p.wage = baseWage(p); }
         else { p.club = null; p.contract = 0; }
       }

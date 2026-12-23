@@ -40,7 +40,7 @@ export function playerRow(w: World, p: Player, cols: string[], extra = ''): stri
     club: () => `<td>${p.club ? `${badge(p.club, 20)} <span class="hide-m">${esc(TEAM[p.club].short)}</span>` : '<span class="muted">Libre</span>'}</td>`,
     form: () => `<td class="n">${p.form > 2 ? '▲' : p.form < -2 ? '▼' : '•'}</td>`,
     fit: () => `<td class="n">${Math.round(p.fit)}%</td>`,
-    contract: () => `<td class="n">${p.contract}</td>`,
+    contract: () => `<td class="n">${p.contract <= 1 && p.club ? '<span title="Último año de contrato: si no se renueva, se va libre al final de la temporada" style="color:var(--gold)">1 ⚠</span>' : p.contract}</td>`,
     wage: () => `<td class="n">${kwage(p.wage)}</td>`,
     value: () => `<td class="n">${value(p).toFixed(2)}</td>`,
     apps: () => `<td class="n">${p.st.apps}</td>`,

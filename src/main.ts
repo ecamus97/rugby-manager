@@ -223,6 +223,7 @@ class App {
       </div>
       <div class="card"><h3>Objetivos de la directiva</h3>
         ${this.objList(c.objectives) || '<p class="muted">Sin objetivos.</p>'}
+        ${(() => { const exp = w.squad(c.team).filter(p => p.contract <= 1); return exp.length ? `<p class="small" style="margin-top:8px;color:var(--gold)">⚠ ${exp.length} contrato${exp.length > 1 ? 's terminan' : ' termina'} al final de la temporada: ${exp.slice(0, 6).map(p => `<span class="click" data-a="player" data-id="${p.id}"><u>${H.esc(p.ln)}</u></span>`).join(', ')}${exp.length > 6 ? '…' : ''}. Si no los renuevas, se van libres.</p>` : ''; })()}
         <div style="margin-top:10px" class="muted small">Confianza de la directiva</div>
         <div class="meter" style="margin:6px 0 4px"><i style="left:calc(${c.board}% - 2px)"></i></div>
         <div class="small muted">${c.board >= 70 ? 'La directiva está feliz contigo.' : c.board >= 40 ? 'La directiva espera mejores resultados.' : c.board >= 20 ? '⚠️ Tu puesto está en riesgo.' : '🚨 Estás a punto de ser despedido.'}</div>
@@ -998,7 +999,7 @@ class App {
       <div style="margin:10px 0">${H.statusTags(w, p)} ${p.inj ? `<span class="muted small">Lesión de ${p.injName}</span>` : ''}</div>
       ${H.attrBars(p)}
       <div class="grid g3" style="margin-top:12px">
-        <div class="card"><div class="muted small">Contrato</div><b>${p.contract} temporada${p.contract === 1 ? '' : 's'}</b><div class="small">${H.kwage(p.wage)}/año</div></div>
+        <div class="card"><div class="muted small">Contrato</div><b>${p.contract <= 1 ? 'Termina al final de esta temporada' : `${p.contract} temporadas`}</b><div class="small">${H.kwage(p.wage)}/año</div></div>
         <div class="card"><div class="muted small">Valor de mercado</div><b>${H.money(value(p))}</b>${p.club && isCareer && !mine ? `<div class="small">Piden ${H.money(askingFee(w, p))}</div>` : ''}</div>
         <div class="card"><div class="muted small">Temporada</div><b>${p.st.apps} PJ · ${p.st.tries} tries · ${p.st.pts} pts</b><div class="small">${p.st.tkl} tackles · ${p.st.mom} MVP · ${p.caps} caps</div></div>
       </div>
